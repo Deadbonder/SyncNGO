@@ -48,14 +48,25 @@ export default function VoiceRecorder({ onRecordingComplete }) {
         onMouseLeave={stopRecording}
         onTouchStart={startRecording}
         onTouchEnd={stopRecording}
-        className={`w-20 h-20 rounded-full flex items-center justify-center transition
-          ${isRecording ? 'bg-red-500 animate-pulse' : 'bg-gray-300 hover:bg-gray-400'}`}
+        className={`w-24 h-24 rounded-full flex items-center justify-center transition-all duration-300 cursor-pointer group ${
+          isRecording
+            ? 'bg-red-600 shadow-lg shadow-red-500/50 animate-pulse'
+            : 'bg-slate-800 border-2 border-slate-700 hover:border-emerald-500/50 hover:bg-slate-700'
+        }`}
       >
-        <div className={`w-8 h-8 rounded-full ${isRecording ? 'bg-white' : 'bg-red-500'}`} />
+        <div className={`w-10 h-10 rounded-full transition-all duration-300 ${
+          isRecording ? 'bg-white scale-90' : 'bg-red-500 group-hover:bg-emerald-500'
+        }`} />
       </button>
-      <p className="mt-2 text-sm text-gray-600">
+      <p className={`mt-4 text-sm font-mono ${isRecording ? 'text-red-400' : 'text-slate-500'}`}>
         {isRecording ? `Recording... ${timer}s` : 'Hold to record'}
       </p>
+      {isRecording && (
+        <div className="flex items-center gap-2 mt-2">
+          <span className="w-2 h-2 rounded-full bg-red-500 animate-ping" />
+          <span className="text-xs font-mono text-slate-500">Release to process</span>
+        </div>
+      )}
     </div>
   );
 }

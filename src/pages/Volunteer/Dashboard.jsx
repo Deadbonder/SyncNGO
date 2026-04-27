@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTasks } from '../../hooks/useTasks';
 import MapContainer from '../../components/map/MapContainer';
@@ -8,6 +8,17 @@ export default function VolunteerDashboard() {
   const { user, logout } = useAuth();
   const { tasks, updateTaskStatus } = useTasks(user?.uid);
   const [availability, setAvailability] = useState('available');
+  const [notification, setNotification] = useState(null);
+
+  useEffect(() => {
+    if (tasks.length > 0 && notification === null) {
+      const latestTask = tasks[0];
+      if (latestTask.status === 'assigned') {
+        setNotification({ type: 'info', message: 'New task assigned to you!' });
+        setTimeout(() => setNotification(null), 4000);
+      }
+    }
+  }, [tasks]);
 
   const toggleAvailability = () => {
     setAvailability(prev => prev === 'available' ? 'busy' : 'available');
@@ -15,25 +26,83 @@ export default function VolunteerDashboard() {
 
   const handleStatusUpdate = async (taskId, newStatus) => {
     await updateTaskStatus(taskId, newStatus);
+    setNotification({ type: 'success', message: `Task status: ${newStatus.replace('_', ' ')}` });
+    setTimeout(() => setNotification(null), 3000);
+  };
+
+  const getStatusColor = (status) => {
+    switch (status) {
+      case 'assigned': return 'text-blue-400 bg-blue-600/20 border-blue-500/30';
+      case 'en_route': return 'text-amber-400 bg-amber-600/20 border-amber-500/30';
+      case 'in_progress': return 'text-purple-400 bg-purple-600/20 border-purple-500/30';
+      case 'completed': return 'text-emerald-400 bg-emerald-600/20 border-emerald-500/30';
+      default: return 'text-slate-400 bg-slate-600/20 border-slate-500/30';
+    }
+  };
+
+  const getNextAction = (task) => {
+    if (task.status === 'assigned') return { label: 'Start Route', next: 'en_route', color: 'blue' };
+    if (task.status === 'en_route') return { label: 'Arrived On Site', next: 'in_progress', color: 'amber' };
+    if (task.status === 'in_progress') return { label: 'Complete Task', next: 'completed', color: 'emerald' };
+    return null;
   };
 
   return (
-    <div className="min-h-screen bg-gray-100">
-      <div className="bg-blue-600 p-4 text-white flex justify-between">
-        <h1 className="text-xl font-bold">Volunteer Dashboard</h1>
-        <div className="flex gap-2">
-          <button
-            onClick={toggleAvailability}
-            className={`px-3 py-1 rounded text-sm ${availability === 'available' ? 'bg-green-500' : 'bg-gray-500'}`}
-          >
-            {availability === 'available' ? 'Available' : 'Busy'}
-          </button>
-          <button onClick={logout} className="text-sm hover:underline">Logout</button>
-        </div>
-      </div>
+    <div className="min-h-screen bg-slate-950 text-slate-100 relative overflow-hidden">
+      {/* Background texture */}
+      <div className="absolute inset-0 opacity-5 pointer-events-none" style={{
+        backgroundImage: `url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E")`
+      }} />
 
-      {/* Map with assigned task */}
-      <div className="h-64 bg-gray-200">
+      {/* Notification toast */}
+      {notification && (
+        <div className={`fixed top-20 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl border shadow-2xl animate-slide-down ${
+          notification.type === 'success'
+            ? 'bg-emerald-600/90 border-emerald-500 text-white'
+            : 'bg-blue-600/90 border-blue-500 text-white'
+        }`}>
+          <span className="font-mono text-sm">{notification.message}</span>
+        </div>
+      )}
+
+      {/* Header */}
+      <header className="relative z-10 bg-slate-900/80 backdrop-blur-sm border-b border-slate-800 px-6 py-4">
+        <div className="max-w-7xl mx-auto flex justify-between items-center">
+          <div className="flex items-center gap-4">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center shadow-lg shadow-blue-500/20">
+              <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+              </svg>
+            </div>
+            <div>
+              <h1 className="font-mono text-lg font-bold text-white tracking-tight">Volunteer</h1>
+              <p className="text-xs text-slate-500 font-mono">{user?.email || user?.role}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-4">
+            <button
+              onClick={toggleAvailability}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all ${
+                availability === 'available'
+                  ? 'bg-emerald-600/20 border-emerald-500/30 text-emerald-400 hover:bg-emerald-600/30'
+                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${availability === 'available' ? 'bg-emerald-400 animate-pulse' : 'bg-slate-600'}`} />
+              <span className="text-sm font-mono">{availability === 'available' ? 'Available' : 'Busy'}</span>
+            </button>
+            <button
+              onClick={logout}
+              className="px-4 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-all text-sm font-mono"
+            >
+              Logout
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Map section */}
+      <div className="relative z-10 h-72 border-b border-slate-800">
         <MapContainer>
           {tasks.filter(t => t.location).map(task => (
             <NeedMarker key={task.id} need={task} />
@@ -41,46 +110,105 @@ export default function VolunteerDashboard() {
         </MapContainer>
       </div>
 
-      {/* Task list */}
-      <div className="p-4">
-        <h2 className="font-bold mb-2">My Tasks ({tasks.length})</h2>
-        {tasks.map(task => (
-          <div key={task.id} className="bg-white p-4 rounded shadow mb-3">
-            <div className="flex justify-between">
-              <span className="font-bold">{task.type?.toUpperCase()}</span>
-              <span className={`text-sm ${task.status === 'completed' ? 'text-green-600' : 'text-blue-600'}`}>
-                {task.status}
-              </span>
-            </div>
-            <p className="text-sm text-gray-600 mt-1">{task.description}</p>
+      {/* Tasks section */}
+      <main className="relative z-10 max-w-7xl mx-auto px-6 py-8">
+        <div className="flex items-center gap-3 mb-6">
+          <div className="w-1 h-8 bg-blue-500 rounded-full shadow-lg shadow-blue-500/50" />
+          <h2 className="font-mono text-xl font-bold text-white">My Tasks</h2>
+          <span className="px-2 py-1 bg-blue-600/20 border border-blue-500/30 rounded text-xs font-mono text-blue-400">
+            {tasks.length}
+          </span>
+        </div>
 
-            {task.status === 'assigned' && (
-              <button
-                onClick={() => handleStatusUpdate(task.id, 'en_route')}
-                className="mt-2 px-4 py-2 bg-blue-600 text-white rounded text-sm"
-              >
-                Start → En Route
-              </button>
-            )}
-            {task.status === 'en_route' && (
-              <button
-                onClick={() => handleStatusUpdate(task.id, 'in_progress')}
-                className="mt-2 px-4 py-2 bg-yellow-600 text-white rounded text-sm"
-              >
-                Arrived → On Site
-              </button>
-            )}
-            {task.status === 'in_progress' && (
-              <button
-                onClick={() => handleStatusUpdate(task.id, 'completed')}
-                className="mt-2 px-4 py-2 bg-green-600 text-white rounded text-sm"
-              >
-                Mark Completed
-              </button>
-            )}
+        {tasks.length === 0 ? (
+          <div className="bg-slate-900/40 border border-slate-800/50 rounded-2xl p-12 text-center">
+            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-slate-800/50 flex items-center justify-center">
+              <svg className="w-8 h-8 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+              </svg>
+            </div>
+            <p className="text-slate-500 font-mono text-sm">No tasks assigned</p>
+            <p className="text-slate-600 text-xs mt-1">Waiting for coordinator to assign needs</p>
           </div>
-        ))}
-      </div>
+        ) : (
+          <div className="space-y-4">
+            {tasks.map((task, index) => {
+              const nextAction = getNextAction(task);
+              return (
+                <div
+                  key={task.id}
+                  className="bg-slate-900/60 backdrop-blur-sm border border-slate-800 rounded-xl p-5 hover:border-slate-700 transition-all animate-fade-in"
+                  style={{ animationDelay: `${index * 100}ms` }}
+                >
+                  {/* Header row */}
+                  <div className="flex items-start justify-between mb-4">
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono text-sm font-bold text-white uppercase tracking-wide">
+                        {task.type}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded text-xs font-mono border ${getStatusColor(task.status)}`}>
+                        {task.status.replace('_', ' ')}
+                      </span>
+                      {task.isSOS && (
+                        <span className="px-2 py-0.5 bg-red-600/20 border border-red-500/30 rounded text-red-400 text-xs font-mono font-bold animate-pulse">
+                          SOS
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Description */}
+                  <p className="text-slate-400 text-sm leading-relaxed mb-4">
+                    {task.description}
+                  </p>
+
+                  {/* Location */}
+                  {task.location && (
+                    <div className="flex items-center gap-2 mb-4 text-xs text-slate-500">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                      </svg>
+                      <span className="font-mono">
+                        {task.location.lat?.toFixed(4)}, {task.location.lng?.toFixed(4)}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Action button */}
+                  {nextAction && (
+                    <button
+                      onClick={() => handleStatusUpdate(task.id, nextAction.next)}
+                      className={`w-full py-3 rounded-lg font-mono font-medium transition-all flex items-center justify-center gap-2 ${
+                        nextAction.color === 'blue' ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30' :
+                        nextAction.color === 'amber' ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30' :
+                        'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30'
+                      }`}
+                    >
+                      <span>{nextAction.label}</span>
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      <style>{`
+        @keyframes slide-down {
+          from { opacity: 0; transform: translate(-50%, -20px); }
+          to { opacity: 1; transform: translate(-50%, 0); }
+        }
+        @keyframes fade-in {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-slide-down { animation: slide-down 0.3s ease-out; }
+        .animate-fade-in { animation: fade-in 0.4s ease-out forwards; opacity: 0; }
+      `}</style>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 
 export default function SOSButton({ onSOS }) {
-  const [state, setState] = useState('idle'); // idle, holding, submitted
+  const [state, setState] = useState('idle');
   const progressRef = useRef(0);
   const animationRef = useRef(null);
 
@@ -9,25 +9,19 @@ export default function SOSButton({ onSOS }) {
     setState('holding');
     progressRef.current = 0;
 
-    // Vibrate if supported
-    if (navigator.vibrate) {
-      navigator.vibrate(50);
-    }
+    if (navigator.vibrate) navigator.vibrate(50);
 
-    // Animate progress circle
     const startTime = Date.now();
-    const duration = 2000; // 2 seconds
+    const duration = 2000;
 
     const animate = () => {
       const elapsed = Date.now() - startTime;
       progressRef.current = Math.min(elapsed / duration, 1);
 
       if (progressRef.current >= 1) {
-        // Success - submit SOS
         setState('submitted');
         if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
         onSOS();
-
         setTimeout(() => setState('idle'), 3000);
       } else {
         animationRef.current = requestAnimationFrame(animate);
@@ -38,9 +32,7 @@ export default function SOSButton({ onSOS }) {
   };
 
   const cancelHold = () => {
-    if (animationRef.current) {
-      cancelAnimationFrame(animationRef.current);
-    }
+    if (animationRef.current) cancelAnimationFrame(animationRef.current);
     setState('idle');
     progressRef.current = 0;
   };
@@ -51,29 +43,30 @@ export default function SOSButton({ onSOS }) {
     };
   }, []);
 
+  const circumference = 2 * Math.PI * 36;
+
   const getButtonStyle = () => {
-    const base = 'w-16 h-16 rounded-full flex items-center justify-center transition';
-    if (state === 'idle') return `${base} bg-gray-400 hover:bg-gray-500`;
-    if (state === 'holding') return `${base} bg-red-500`;
-    if (state === 'submitted') return `${base} bg-green-500`;
+    const base = 'w-20 h-20 rounded-full flex items-center justify-center transition-all duration-200 cursor-pointer';
+    if (state === 'idle') return `${base} bg-slate-800 border-2 border-red-500/50 hover:border-red-500 hover:bg-slate-700 shadow-lg shadow-red-500/10`;
+    if (state === 'holding') return `${base} bg-red-600 border-2 border-red-400 shadow-lg shadow-red-500/50 animate-pulse`;
+    if (state === 'submitted') return `${base} bg-emerald-600 border-2 border-emerald-400 shadow-lg shadow-emerald-500/50`;
     return base;
   };
 
-  const circumference = 2 * Math.PI * 30; // r=30
-
   return (
-    <div className="fixed bottom-6 right-6 z-40">
+    <div className="fixed bottom-8 right-8 z-50">
       <div className="relative">
         {/* Progress ring */}
         {state === 'holding' && (
-          <svg className="absolute -inset-1 w-full h-full" viewBox="0 0 64 64">
+          <svg className="absolute -inset-2 w-24 h-24" viewBox="0 0 96 96">
             <circle
-              cx="32" cy="32" r="30"
+              cx="48" cy="48" r="36"
               fill="none"
               stroke="#EF4444"
-              strokeWidth="4"
+              strokeWidth="3"
               strokeDasharray={`${progressRef.current * circumference} ${circumference}`}
-              transform="rotate(-90 32 32)"
+              transform="rotate(-90 48 48)"
+              strokeLinecap="round"
               className="transition-all duration-100"
             />
           </svg>
@@ -87,19 +80,26 @@ export default function SOSButton({ onSOS }) {
           onTouchStart={startHold}
           onTouchEnd={cancelHold}
         >
-          {state === 'idle' && <span className="text-white font-bold text-sm">SOS</span>}
+          {state === 'idle' && (
+            <span className="font-mono text-sm font-bold text-red-400 tracking-wider">SOS</span>
+          )}
           {state === 'holding' && (
-            <span className="text-white font-bold">Hold</span>
+            <span className="font-mono text-sm font-bold text-white">
+              {Math.ceil((1 - progressRef.current) * 2)}s
+            </span>
           )}
           {state === 'submitted' && (
-            <span className="text-white text-xl">✓</span>
+            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+            </svg>
           )}
         </button>
       </div>
-      <p className="text-xs text-center mt-1 text-gray-500">
-        {state === 'idle' && 'Hold 2s for emergency'}
-        {state === 'holding' && `Hold... ${Math.ceil((1 - progressRef.current) * 2)}s`}
-        {state === 'submitted' && 'SOS Sent!'}
+
+      <p className="text-xs text-center mt-3 font-mono text-slate-500">
+        {state === 'idle' && 'Hold 2s emergency'}
+        {state === 'holding' && 'Keep holding...'}
+        {state === 'submitted' && 'SOS activated!'}
       </p>
     </div>
   );
