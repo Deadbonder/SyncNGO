@@ -4,8 +4,9 @@ import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 
 const AuthContext = createContext(null);
 
-// Persistent demo user ID - survives logouts within same browser session
-const DEMO_USER_ID = 'demo-user-001';
+// Consistent demo user ID - persists across ALL sessions/logouts
+// This ensures data visibility across dashboards and after logout
+const DEMO_USER_ID = 'syncngo-demo-universal-001';
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -18,44 +19,48 @@ export function AuthProvider({ children }) {
 
     if (isDemoMode) {
       setFirebaseReady(false);
-      // Use persistent demo user ID
+      // Use persistent demo user ID from localStorage
       const storedUser = localStorage.getItem('syncngo_demo_user');
       if (storedUser) {
         const parsed = JSON.parse(storedUser);
-        // Ensure demo user has consistent UID
-        parsed.uid = DEMO_USER_ID;
+        parsed.uid = DEMO_USER_ID; // Ensure consistent UID
         setUser(parsed);
       }
       setLoading(false);
       return;
     }
 
-    // Real Firebase mode - check for persistent anonymous user in localStorage
-    const storedUid = localStorage.getItem('syncngo_anonymous_uid');
-    if (storedUid) {
-      // Restore previous anonymous user
-      setUser({
-        uid: storedUid,
-        email: 'anonymous@syncngo.demo',
-        role: localStorage.getItem('syncngo_role') || 'field_worker',
-      });
+    // Real Firebase mode - use persistent localStorage-based user
+    // This avoids Firebase Anonymous creating new users on each login
+    const storedUser = localStorage.getItem('syncngo_demo_user');
+    if (storedUser) {
+      const parsed = JSON.parse(storedUser);
+      // Use stored UID (which is the DEMO_USER_ID) for consistency
+      if (parsed.uid !== DEMO_USER_ID) {
+        parsed.uid = DEMO_USER_ID;
+        localStorage.setItem('syncngo_demo_user', JSON.stringify(parsed));
+      }
+      setUser(parsed);
       setLoading(false);
       setFirebaseReady(true);
-      return;
+
+      // Still set up auth listener for Firebase completeness
+      const unsubscribe = onAuthStateChanged(auth, () => {});
+      return unsubscribe;
     }
 
-    // Real Firebase mode - sign in anonymously
+    // No stored user - sign in anonymously (first time)
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser) {
-        // Persist anonymous UID for session continuity
-        localStorage.setItem('syncngo_anonymous_uid', firebaseUser.uid);
-        setUser({
-          uid: firebaseUser.uid,
-          email: firebaseUser.email,
+        // Create persistent demo user using Firebase UID
+        const demoUser = {
+          uid: DEMO_USER_ID, // Always use consistent demo UID
+          email: firebaseUser.email || 'demo@syncngo.demo',
           role: localStorage.getItem('syncngo_role') || 'field_worker',
-        });
-      } else {
-        setUser(null);
+          firebaseUid: firebaseUser.uid, // Keep Firebase UID for reference
+        };
+        localStorage.setItem('syncngo_demo_user', JSON.stringify(demoUser));
+        setUser(demoUser);
       }
       setLoading(false);
       setFirebaseReady(true);
@@ -67,51 +72,49 @@ export function AuthProvider({ children }) {
     const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
     const isDemoMode = !apiKey || apiKey === 'demo' || apiKey === 'demo-key';
 
-    if (isDemoMode) {
-      // Use consistent demo user ID so data persists across role changes
-      const demoUser = {
-        uid: DEMO_USER_ID,
-        email: `${role}@syncngo.demo`,
-        role,
-        isDemo: true,
-      };
-      localStorage.setItem('syncngo_demo_user', JSON.stringify(demoUser));
-      setUser(demoUser);
-      console.log('Demo login:', role, 'UID:', DEMO_USER_ID);
-      return;
-    }
-
-    // Real Firebase login - persist role and anonymous UID
-    localStorage.setItem('syncngo_role', role);
-    const result = await signInAnonymously(auth);
-    localStorage.setItem('syncngo_anonymous_uid', result.user.uid);
-    setUser({
-      uid: result.user.uid,
-      email: result.user.email,
+    // Always use consistent demo user ID for data persistence
+    const demoUser = {
+      uid: DEMO_USER_ID,
+      email: `${role}@syncngo.demo`,
       role,
-    });
+      isDemo: true,
+    };
+    localStorage.setItem('syncngo_demo_user', JSON.stringify(demoUser));
+    setUser(demoUser);
+    console.log('Login:', role, 'UID:', DEMO_USER_ID);
+
+    // For non-demo mode, also sign in to Firebase for API access
+    if (!isDemoMode) {
+      try {
+        await signInAnonymously(auth);
+      } catch (err) {
+        console.warn('Firebase anon sign-in failed:', err);
+      }
+    }
   };
 
   const logout = async () => {
     const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
     const isDemoMode = !apiKey || apiKey === 'demo' || apiKey === 'demo-key';
 
-    if (isDemoMode) {
-      // In demo mode, just clear the role but keep user data for persistence
-      const stored = localStorage.getItem('syncngo_demo_user');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        // Don't clear - keep for demo persistence
-        console.log('Demo logout - keeping user data:', parsed.uid);
-      }
-      // For demo mode, keep user logged in (just for testing)
-      return;
+    // Keep demo user data for persistence - don't clear on logout
+    const stored = localStorage.getItem('syncngo_demo_user');
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      console.log('Logout - preserving user data with UID:', parsed.uid);
     }
 
-    await auth.signOut();
-    localStorage.removeItem('syncngo_role');
-    localStorage.removeItem('syncngo_anonymous_uid');
-    setUser(null);
+    // For non-demo mode, sign out of Firebase
+    if (!isDemoMode) {
+      try {
+        await auth.signOut();
+      } catch (err) {
+        console.warn('Firebase sign-out failed:', err);
+      }
+    }
+
+    // In demo mode, keep user logged in
+    // In real mode, keep the localStorage data too for session restoration
   };
 
   return (
