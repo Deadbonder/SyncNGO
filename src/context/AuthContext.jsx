@@ -113,8 +113,9 @@ export function AuthProvider({ children }) {
       }
     }
 
-    // In demo mode, keep user logged in
-    // In real mode, keep the localStorage data too for session restoration
+    // Clear React state to reflect logged-out status
+    // localStorage preserves data for session restoration
+    setUser(null);
   };
 
   return (
