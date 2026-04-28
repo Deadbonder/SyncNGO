@@ -7,19 +7,25 @@ export function useVolunteers(availableOnly = false) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let q = collection(db, 'users');
-    if (availableOnly) {
-      q = query(q, where('role', '==', 'volunteer'), where('availability', '==', 'available'));
-    } else {
-      q = query(q, where('role', '==', 'volunteer'));
-    }
+    // Query ALL volunteers first (for map display)
+    // Then filter client-side for availability
+    const q = query(collection(db, 'users'), where('role', '==', 'volunteer'));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
-      const volunteersData = snapshot.docs.map(doc => ({
+      let volunteersData = snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data(),
       }));
+
+      // Client-side filter for availability if requested
+      if (availableOnly) {
+        volunteersData = volunteersData.filter(v => v.availability === 'available');
+      }
+
       setVolunteers(volunteersData);
+      setLoading(false);
+    }, (error) => {
+      console.error('useVolunteers error:', error);
       setLoading(false);
     });
 

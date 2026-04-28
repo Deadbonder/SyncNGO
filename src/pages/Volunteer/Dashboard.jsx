@@ -1,31 +1,39 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { useTasks } from '../../hooks/useTasks';
+import { useNeeds } from '../../hooks/useNeeds';
+import { db } from '../../services/firebase';
+import { updateDoc, doc } from 'firebase/firestore';
 import MapContainer from '../../components/map/MapContainer';
 import NeedMarker from '../../components/map/NeedMarker';
 
 export default function VolunteerDashboard() {
   const { user, logout } = useAuth();
-  const { tasks, updateTaskStatus } = useTasks(user?.uid);
+  const { needs } = useNeeds();
   const [availability, setAvailability] = useState('available');
   const [notification, setNotification] = useState(null);
 
+  // Filter needs assigned to this volunteer
+  const myTasks = needs.filter(n => n.assignedTo === user?.uid);
+
   useEffect(() => {
-    if (tasks.length > 0 && notification === null) {
-      const latestTask = tasks[0];
+    if (myTasks.length > 0 && notification === null) {
+      const latestTask = myTasks[0];
       if (latestTask.status === 'assigned') {
         setNotification({ type: 'info', message: 'New task assigned to you!' });
         setTimeout(() => setNotification(null), 4000);
       }
     }
-  }, [tasks]);
+  }, [myTasks]);
 
-  const toggleAvailability = () => {
-    setAvailability(prev => prev === 'available' ? 'busy' : 'available');
+  const toggleAvailability = async () => {
+    // Update availability in Firestore
+    const newStatus = availability === 'available' ? 'busy' : 'available';
+    setAvailability(newStatus);
+    // Note: In real app, would update user document in Firestore
   };
 
-  const handleStatusUpdate = async (taskId, newStatus) => {
-    await updateTaskStatus(taskId, newStatus);
+  const handleStatusUpdate = async (needId, newStatus) => {
+    await updateDoc(doc(db, 'needs', needId), { status: newStatus });
     setNotification({ type: 'success', message: `Task status: ${newStatus.replace('_', ' ')}` });
     setTimeout(() => setNotification(null), 3000);
   };
@@ -104,7 +112,7 @@ export default function VolunteerDashboard() {
       {/* Map section */}
       <div className="relative z-10 h-72 border-b border-slate-800">
         <MapContainer>
-          {tasks.filter(t => t.location).map(task => (
+          {myTasks.filter(t => t.location).map(task => (
             <NeedMarker key={task.id} need={task} />
           ))}
         </MapContainer>
@@ -116,11 +124,11 @@ export default function VolunteerDashboard() {
           <div className="w-1 h-8 bg-blue-500 rounded-full shadow-lg shadow-blue-500/50" />
           <h2 className="font-mono text-xl font-bold text-white">My Tasks</h2>
           <span className="px-2 py-1 bg-blue-600/20 border border-blue-500/30 rounded text-xs font-mono text-blue-400">
-            {tasks.length}
+            {myTasks.length}
           </span>
         </div>
 
-        {tasks.length === 0 ? (
+        {myTasks.length === 0 ? (
           <div className="bg-slate-900/40 border border-slate-800/50 rounded-2xl p-12 text-center">
             <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-slate-800/50 flex items-center justify-center">
               <svg className="w-8 h-8 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -132,7 +140,7 @@ export default function VolunteerDashboard() {
           </div>
         ) : (
           <div className="space-y-4">
-            {tasks.map((task, index) => {
+            {myTasks.map((task, index) => {
               const nextAction = getNextAction(task);
               return (
                 <div

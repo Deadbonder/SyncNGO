@@ -17,6 +17,19 @@ export default function CoordinatorDashboard() {
   const [selectedNeed, setSelectedNeed] = useState(null);
   const [matches, setMatches] = useState([]);
   const [recentAction, setRecentAction] = useState(null);
+  const [mapCenter, setMapCenter] = useState([0, 0]);
+
+  // Get user's GPS location for map center
+  useEffect(() => {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setMapCenter([pos.coords.latitude, pos.coords.longitude]);
+      },
+      () => {
+        // Keep default center if GPS fails
+      }
+    );
+  }, []);
 
   const handleNeedClick = (need) => {
     setSelectedNeed(need);
@@ -35,7 +48,7 @@ export default function CoordinatorDashboard() {
       status: 'assigned',
       approvedBy: user?.uid,
     });
-    setRecentAction({ type: 'success', message: 'Volunteer assigned successfully' });
+    setRecentAction({ type: 'success', message: 'Volunteer assigned!' });
     setSelectedNeed(null);
     setMatches([]);
     setTimeout(() => setRecentAction(null), 3000);
@@ -55,6 +68,7 @@ export default function CoordinatorDashboard() {
     setTimeout(() => setRecentAction(null), 3000);
   };
 
+  // Sort: SOS first, then by createdAt
   const sortedNeeds = [...needs].sort((a, b) => {
     if (a.isSOS && !b.isSOS) return -1;
     if (!a.isSOS && b.isSOS) return 1;
@@ -125,9 +139,9 @@ export default function CoordinatorDashboard() {
 
       {/* Main content */}
       <div className="flex-1 flex relative z-10">
-        {/* Map */}
+        {/* Map - center on user's location */}
         <div className="flex-1 relative">
-          <MapContainer>
+          <MapContainer center={mapCenter} zoom={13}>
             {sortedNeeds.map(need => (
               <NeedMarker key={need.id} need={need} onClick={handleNeedClick} />
             ))}
@@ -163,7 +177,6 @@ export default function CoordinatorDashboard() {
         <div className="w-96 bg-slate-900/50 backdrop-blur-sm border-l border-slate-800 overflow-y-auto">
           {selectedNeed ? (
             <div className="p-5">
-              {/* Header */}
               <div className="flex items-start justify-between mb-6">
                 <div className="flex items-center gap-3">
                   <span className="font-mono text-lg font-bold text-white uppercase">
@@ -185,7 +198,6 @@ export default function CoordinatorDashboard() {
                 </button>
               </div>
 
-              {/* Urgency badge */}
               <div className={`mb-4 p-3 rounded-lg border ${
                 selectedNeed.urgency === 'high' ? 'bg-red-950/30 border-red-500/30' :
                 selectedNeed.urgency === 'medium' ? 'bg-amber-950/30 border-amber-500/30' :
@@ -207,7 +219,6 @@ export default function CoordinatorDashboard() {
                 </div>
               </div>
 
-              {/* Description */}
               <div className="mb-6">
                 <h4 className="text-xs font-mono text-slate-500 mb-2 uppercase">Description</h4>
                 <p className="text-slate-300 text-sm leading-relaxed">
@@ -215,7 +226,6 @@ export default function CoordinatorDashboard() {
                 </p>
               </div>
 
-              {/* Location */}
               {selectedNeed.location && (
                 <div className="mb-6 p-3 bg-slate-800/50 rounded-lg">
                   <h4 className="text-xs font-mono text-slate-500 mb-2">Coordinates</h4>
@@ -225,7 +235,6 @@ export default function CoordinatorDashboard() {
                 </div>
               )}
 
-              {/* Matches section */}
               <div className="border-t border-slate-800 pt-5">
                 <h4 className="text-xs font-mono text-slate-500 mb-3 uppercase">
                   {selectedNeed.isSOS ? 'Emergency Matches (Top 5)' : 'Suggested Matches (Top 3)'}
