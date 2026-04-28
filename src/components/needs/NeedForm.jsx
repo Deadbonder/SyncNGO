@@ -4,7 +4,6 @@ import ProcessingIndicator from '../voice/ProcessingIndicator';
 import { transcribeAudio, SUPPORTED_LANGUAGES } from '../../services/speechService';
 import { translateText } from '../../services/translateService';
 import { extractNeedData } from '../../services/aiService';
-import { savePendingNeed, isOffline } from '../../utils/offlineStorage';
 
 const LANGUAGE_LABELS = {
   'en-US': 'English',
@@ -69,13 +68,8 @@ export default function NeedForm({ onSubmit }) {
     e.preventDefault();
     if (!preview) return;
 
-    if (isOffline()) {
-      savePendingNeed(preview);
-      alert('Saved offline. Will sync when connected.');
-      setPreview(null);
-      return;
-    }
-
+    // Firestore offline persistence handles offline scenarios automatically
+    // Data is cached locally and synced when connection is restored
     onSubmit(preview);
     setPreview(null);
   };

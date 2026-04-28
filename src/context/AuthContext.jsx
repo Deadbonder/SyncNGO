@@ -30,9 +30,25 @@ export function AuthProvider({ children }) {
       return;
     }
 
-    // Real Firebase mode
+    // Real Firebase mode - check for persistent anonymous user in localStorage
+    const storedUid = localStorage.getItem('syncngo_anonymous_uid');
+    if (storedUid) {
+      // Restore previous anonymous user
+      setUser({
+        uid: storedUid,
+        email: 'anonymous@syncngo.demo',
+        role: localStorage.getItem('syncngo_role') || 'field_worker',
+      });
+      setLoading(false);
+      setFirebaseReady(true);
+      return;
+    }
+
+    // Real Firebase mode - sign in anonymously
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser) {
+        // Persist anonymous UID for session continuity
+        localStorage.setItem('syncngo_anonymous_uid', firebaseUser.uid);
         setUser({
           uid: firebaseUser.uid,
           email: firebaseUser.email,
@@ -65,9 +81,10 @@ export function AuthProvider({ children }) {
       return;
     }
 
-    // Real Firebase login
+    // Real Firebase login - persist role and anonymous UID
     localStorage.setItem('syncngo_role', role);
     const result = await signInAnonymously(auth);
+    localStorage.setItem('syncngo_anonymous_uid', result.user.uid);
     setUser({
       uid: result.user.uid,
       email: result.user.email,
@@ -93,6 +110,7 @@ export function AuthProvider({ children }) {
 
     await auth.signOut();
     localStorage.removeItem('syncngo_role');
+    localStorage.removeItem('syncngo_anonymous_uid');
     setUser(null);
   };
 

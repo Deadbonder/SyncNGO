@@ -106,11 +106,78 @@ function fallbackExtract(text) {
     }
   }
 
-  // Add Hinglish note to description if detected
-  let description = text.slice(0, 150);
-  if (isHinglish) {
-    description += ' [Hinglish]';
-  }
+  // Translate Hinglish to English for description
+  let description = translateHinglishToEnglish(text);
+  description = description.slice(0, 150);
 
   return { type, urgency, location, description };
+}
+
+// Translate romanized Hinglish/Hindi words to English
+function translateHinglishToEnglish(text) {
+  if (!text) return text;
+
+  // Common Hinglish to English translations (ordered by specificity)
+  const replacements = [
+    // Medical terms
+    [/\bdawai\b/gi, 'medicine'],
+    [/\bdaawai\b/gi, 'medicine'],
+    [/\bilaj\b/gi, 'treatment'],
+    [/\bbimar\b/gi, 'sick'],
+    // Food terms
+    [/\bkhana\b/gi, 'food'],
+    [/\bpani\b/gi, 'water'],
+    [/\broti\b/gi, 'bread'],
+    [/\bsabzi\b/gi, 'vegetables'],
+    [/\bbhukkh\b/gi, 'hungry'],
+    [/\bpyas\b/gi, 'thirsty'],
+    // Shelter terms
+    [/\bjhopdi\b/gi, 'tent'],
+    [/\bjhopri\b/gi, 'tent'],
+    [/\bchhaya\b/gi, 'shelter'],
+    [/\bmakan\b/gi, 'house'],
+    [/\bghadi\b/gi, 'house'],
+    // Urgency/quantity
+    [/\bjaldi\b/gi, 'quickly'],
+    [/\btawaja\b/gi, 'urgent'],
+    [/\bbahut\b/gi, 'very'],
+    [/\badhik\b/gi, 'more'],
+    [/\bjarurat\b/gi, 'need'],
+    // Common grammar words (apply last)
+    [/\bhain\b/gi, 'are'],
+    [/\bhai\b/gi, 'is'],
+    [/\bmein\b/gi, 'in'],
+    [/\bse\b/gi, 'with'],
+    [/\bko\b/gi, 'to'],
+    [/\bna\b/gi, 'not'],
+    [/\baur\b/gi, 'and'],
+    [/\ble\b/gi, 'take'],
+    [/\bde\b/gi, 'give'],
+    [/\btha\b/gi, 'was'],
+    [/\bthi\b/gi, 'was'],
+    [/\bthe\b/gi, 'were'],
+    [/\brha\b/gi, 'is'],
+    [/\brhi\b/gi, 'is'],
+    [/\bho\b/gi, 'is'],
+    [/\bnahi\b/gi, 'not'],
+    [/\bsirf\b/gi, 'only'],
+    [/\bbas\b/gi, 'only'],
+    [/\bbhi\b/gi, 'also'],
+    [/\btab\b/gi, 'then'],
+    [/\bja\b/gi, 'go'],
+    [/\bkarna\b/gi, 'do'],
+    [/\bhona\b/gi, 'happen'],
+    [/\bchahiye\b/gi, 'needed'],
+    [/\bchahiyee\b/gi, 'needed'],
+    [/\bka\b/gi, 'of'],
+    [/\bki\b/gi, 'of'],
+    [/\bke\b/gi, 'of'],
+  ];
+
+  let translated = text;
+  for (const [pattern, replacement] of replacements) {
+    translated = translated.replace(pattern, replacement);
+  }
+
+  return translated;
 }
