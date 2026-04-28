@@ -3,21 +3,44 @@ import { useState, useRef } from 'react';
 export default function VoiceRecorder({ onRecordingComplete }) {
   const [isRecording, setIsRecording] = useState(false);
   const [timer, setTimer] = useState(0);
+  const [error, setError] = useState(null);
   const mediaRecorderRef = useRef(null);
   const timerRef = useRef(null);
 
   const startRecording = async () => {
     try {
+      setError(null);
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+
+      // Try opus first, fallback to default
+      let mimeType = 'audio/webm;codecs=opus';
+      if (!MediaRecorder.isTypeSupported(mimeType)) {
+        mimeType = 'audio/webm';
+        if (!MediaRecorder.isTypeSupported(mimeType)) {
+          mimeType = ''; // Let browser choose
+        }
+      }
+
+      const mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
       mediaRecorderRef.current = mediaRecorder;
 
       const chunks = [];
-      mediaRecorder.ondataavailable = (e) => chunks.push(e.data);
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
       mediaRecorder.onstop = async () => {
-        const blob = new Blob(chunks, { type: 'audio/webm' });
         stream.getTracks().forEach(track => track.stop());
-        await onRecordingComplete(blob);
+        const blob = new Blob(chunks, { type: mimeType || 'audio/webm' });
+        try {
+          await onRecordingComplete(blob);
+        } catch (err) {
+          console.error('Processing error:', err);
+          setError('Processing failed. Try again.');
+        }
+      };
+      mediaRecorder.onerror = (e) => {
+        console.error('Recording error:', e);
+        setError('Recording failed');
       };
 
       mediaRecorder.start();
@@ -28,6 +51,7 @@ export default function VoiceRecorder({ onRecordingComplete }) {
       }, 1000);
     } catch (err) {
       console.error('Failed to start recording:', err);
+      setError('Microphone access denied');
     }
   };
 
@@ -58,8 +82,8 @@ export default function VoiceRecorder({ onRecordingComplete }) {
           isRecording ? 'bg-white scale-90' : 'bg-red-500 group-hover:bg-emerald-500'
         }`} />
       </button>
-      <p className={`mt-4 text-sm font-mono ${isRecording ? 'text-red-400' : 'text-slate-500'}`}>
-        {isRecording ? `Recording... ${timer}s` : 'Hold to record'}
+      <p className={`mt-4 text-sm font-mono ${isRecording ? 'text-red-400' : error ? 'text-red-400' : 'text-slate-500'}`}>
+        {error || (isRecording ? `Recording... ${timer}s` : 'Hold to record')}
       </p>
       {isRecording && (
         <div className="flex items-center gap-2 mt-2">

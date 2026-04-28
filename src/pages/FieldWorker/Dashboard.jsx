@@ -12,17 +12,24 @@ export default function FieldWorkerDashboard() {
   const [needs, setNeeds] = useState([]);
   const [offlineCount, setOfflineCount] = useState(0);
   const [recentAlert, setRecentAlert] = useState(null);
+  const [debugInfo, setDebugInfo] = useState(null);
 
   useEffect(() => {
+    console.log('FieldWorkerDashboard: user changed:', user);
     if (!user?.uid) return;
 
+    console.log('Setting up Firestore listener for:', user.uid);
     const q = query(collection(db, 'needs'), where('submittedBy', '==', user.uid));
     const unsubscribe = onSnapshot(q, (snapshot) => {
+      console.log('Firestore snapshot received:', snapshot.docs.length, 'docs');
       setNeeds(snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data(),
         createdAt: doc.data().createdAt?.toDate(),
       })));
+    }, (error) => {
+      console.error('Firestore listener error:', error);
+      setDebugInfo('Firestore error: ' + error.message);
     });
 
     setOfflineCount(getPendingNeeds().length);
@@ -41,42 +48,68 @@ export default function FieldWorkerDashboard() {
   }, [needs]);
 
   const handleSOS = async () => {
+    console.log('handleSOS called');
+    setDebugInfo('Getting GPS location...');
     navigator.geolocation.getCurrentPosition(async (pos) => {
-      const sosNeed = {
-        type: 'rescue',
-        urgency: 'high',
-        isSOS: true,
-        status: 'pending',
-        location: { lat: pos.coords.latitude, lng: pos.coords.longitude },
-        description: 'SOS EMERGENCY - Immediate assistance required',
-        submittedBy: user?.uid,
-        createdAt: new Date(),
-      };
-      await addDoc(collection(db, 'needs'), sosNeed);
-      setRecentAlert({ type: 'sos', message: 'SOS broadcast sent!' });
-      setTimeout(() => setRecentAlert(null), 4000);
+      console.log('GPS obtained:', pos.coords.latitude, pos.coords.longitude);
+      try {
+        const sosNeed = {
+          type: 'rescue',
+          urgency: 'high',
+          isSOS: true,
+          status: 'pending',
+          location: { lat: pos.coords.latitude, lng: pos.coords.longitude },
+          description: 'SOS EMERGENCY - Immediate assistance required',
+          submittedBy: user?.uid,
+          createdAt: new Date(),
+        };
+        const docRef = await addDoc(collection(db, 'needs'), sosNeed);
+        console.log('SOS submitted, doc ID:', docRef.id);
+        setRecentAlert({ type: 'sos', message: 'SOS broadcast sent!' });
+        setTimeout(() => setRecentAlert(null), 4000);
+        setDebugInfo(null);
+      } catch (err) {
+        console.error('SOS submit error:', err);
+        setDebugInfo('Error: ' + err.message);
+      }
     }, (err) => {
       console.error('GPS failed:', err);
+      setDebugInfo('GPS error: ' + err.message);
     });
   };
 
   const handleSubmitNeed = async (needData) => {
+    console.log('handleSubmitNeed called with:', needData);
+    setDebugInfo('Getting GPS location...');
+
     navigator.geolocation.getCurrentPosition(async (pos) => {
-      await addDoc(collection(db, 'needs'), {
-        ...needData,
-        isSOS: false,
-        status: 'pending',
-        location: { lat: pos.coords.latitude, lng: pos.coords.longitude },
-        submittedBy: user?.uid,
-        createdAt: new Date(),
-      });
-      setRecentAlert({ type: 'success', message: 'Need submitted successfully' });
-      setTimeout(() => setRecentAlert(null), 4000);
+      console.log('GPS obtained for need:', pos.coords.latitude, pos.coords.longitude);
+      try {
+        const docRef = await addDoc(collection(db, 'needs'), {
+          ...needData,
+          isSOS: false,
+          status: 'pending',
+          location: { lat: pos.coords.latitude, lng: pos.coords.longitude },
+          submittedBy: user?.uid,
+          createdAt: new Date(),
+        });
+        console.log('Need submitted, doc ID:', docRef.id);
+        setRecentAlert({ type: 'success', message: 'Need submitted successfully' });
+        setTimeout(() => setRecentAlert(null), 4000);
+        setDebugInfo(null);
+      } catch (err) {
+        console.error('Need submit error:', err);
+        setDebugInfo('Error: ' + err.message);
+      }
+    }, (err) => {
+      console.error('GPS failed:', err);
+      setDebugInfo('GPS error: ' + err.message);
     });
   };
 
   const syncOffline = async () => {
     const pending = getPendingNeeds();
+    console.log('Syncing', pending.length, 'offline needs');
     for (const need of pending) {
       navigator.geolocation.getCurrentPosition(async (pos) => {
         await addDoc(collection(db, 'needs'), {
@@ -105,6 +138,13 @@ export default function FieldWorkerDashboard() {
             : 'bg-emerald-600/90 border-emerald-500 text-white'
         }`}>
           <span className="font-mono text-sm">{recentAlert.message}</span>
+        </div>
+      )}
+
+      {/* Debug info */}
+      {debugInfo && (
+        <div className="fixed top-20 right-4 z-50 px-4 py-2 bg-amber-600/90 border border-amber-500 rounded-lg">
+          <span className="font-mono text-sm text-white">{debugInfo}</span>
         </div>
       )}
 

@@ -9,17 +9,22 @@ import { savePendingNeed, isOffline } from '../../utils/offlineStorage';
 export default function NeedForm({ onSubmit }) {
   const [stage, setStage] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [error, setError] = useState(null);
 
   const handleRecordingComplete = async (audioBlob) => {
+    setError(null);
     try {
       setStage('Transcribing');
       const transcript = await transcribeAudio(audioBlob);
+      console.log('Transcript:', transcript);
 
       setStage('Translating');
       const translated = await translateText(transcript);
+      console.log('Translated:', translated);
 
       setStage('Analyzing');
       const extracted = await extractNeedData(translated);
+      console.log('Extracted:', extracted);
 
       setPreview({
         ...extracted,
@@ -29,6 +34,7 @@ export default function NeedForm({ onSubmit }) {
       setStage(null);
     } catch (err) {
       console.error('Processing failed:', err);
+      setError(err.message || 'Processing failed');
       setStage(null);
     }
   };
@@ -48,10 +54,26 @@ export default function NeedForm({ onSubmit }) {
     setPreview(null);
   };
 
+  const handleCancel = () => {
+    setPreview(null);
+    setError(null);
+  };
+
   return (
     <div className="bg-slate-800/50 rounded-xl p-5 border border-slate-700/50">
       {!preview ? (
         <>
+          {error && (
+            <div className="mb-4 p-3 bg-red-600/20 border border-red-500/30 rounded-lg">
+              <p className="text-red-400 text-sm font-mono">{error}</p>
+              <button
+                onClick={() => setError(null)}
+                className="text-xs text-red-500 mt-1 hover:text-red-400"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-3 mb-4">
             <div className="w-8 h-8 rounded-lg bg-emerald-600/20 flex items-center justify-center">
               <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -79,7 +101,7 @@ export default function NeedForm({ onSubmit }) {
               </span>
             </div>
             <p className="text-slate-300 text-sm leading-relaxed">"{preview.description}"</p>
-            {preview.location && (
+            {preview.location && preview.location !== 'unknown' && (
               <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-700/50">
                 <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
@@ -101,7 +123,7 @@ export default function NeedForm({ onSubmit }) {
             </button>
             <button
               type="button"
-              onClick={() => setPreview(null)}
+              onClick={handleCancel}
               className="px-6 py-3 bg-slate-700 hover:bg-slate-600 text-slate-300 rounded-lg font-mono transition-all"
             >
               Cancel
