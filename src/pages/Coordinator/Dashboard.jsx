@@ -12,12 +12,14 @@ import { getTopMatches } from '../../services/matchingService';
 
 export default function CoordinatorDashboard() {
   const { user, logout } = useAuth();
-  const { needs } = useNeeds();
+  // useNeeds already sorts: SOS first, then newest first (client-side, no index required)
+  const { needs, error: needsError } = useNeeds();
   const { volunteers } = useVolunteers(true);
   const [selectedNeed, setSelectedNeed] = useState(null);
   const [matches, setMatches] = useState([]);
   const [recentAction, setRecentAction] = useState(null);
   const [mapCenter, setMapCenter] = useState([0, 0]);
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'map'
 
   // Get user's GPS location for map center
   useEffect(() => {
@@ -68,12 +70,10 @@ export default function CoordinatorDashboard() {
     setTimeout(() => setRecentAction(null), 3000);
   };
 
-  // Sort: SOS first, then by createdAt
-  const sortedNeeds = [...needs].sort((a, b) => {
-    if (a.isSOS && !b.isSOS) return -1;
-    if (!a.isSOS && b.isSOS) return 1;
-    return (b.createdAt?.getTime() || 0) - (a.createdAt?.getTime() || 0);
-  });
+  const handleReject = (volunteerId) => {
+    // Remove this volunteer from current match suggestions
+    setMatches(prev => prev.filter(m => m.volunteerId !== volunteerId));
+  };
 
   const pendingCount = needs.filter(n => n.status === 'pending').length;
   const sosCount = needs.filter(n => n.isSOS).length;
@@ -139,10 +139,10 @@ export default function CoordinatorDashboard() {
 
       {/* Main content */}
       <div className="flex-1 flex relative z-10">
-        {/* Map - center on user's location */}
-        <div className="flex-1 relative">
+        {/* Map - toggled by viewMode */}
+        <div className={`relative ${viewMode === 'list' ? 'hidden' : 'flex-1'}`}>
           <MapContainer center={mapCenter} zoom={13}>
-            {sortedNeeds.map(need => (
+            {needs.map(need => (
               <NeedMarker key={need.id} need={need} onClick={handleNeedClick} />
             ))}
             {volunteers.map(vol => (
@@ -174,101 +174,149 @@ export default function CoordinatorDashboard() {
         </div>
 
         {/* Sidebar */}
-        <div className="w-96 bg-slate-900/50 backdrop-blur-sm border-l border-slate-800 overflow-y-auto">
-          {selectedNeed ? (
-            <div className="p-5">
-              <div className="flex items-start justify-between mb-6">
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-lg font-bold text-white uppercase">
-                    {selectedNeed.type}
-                  </span>
-                  {selectedNeed.isSOS && (
-                    <span className="px-3 py-1 bg-red-600 text-white text-xs font-mono font-bold rounded animate-pulse">
-                      SOS
-                    </span>
+        <div className="w-96 bg-slate-900/50 backdrop-blur-sm border-l border-slate-800 overflow-y-auto flex flex-col">
+          {/* View toggle + pending header */}
+          <div className="p-4 border-b border-slate-800">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-1 h-6 bg-amber-500 rounded-full" />
+                <span className="font-mono text-sm font-bold text-white uppercase">Pending Needs</span>
+                <span className="px-2 py-0.5 bg-amber-600/20 border border-amber-500/30 rounded text-amber-400 text-xs font-mono font-bold">
+                  {pendingCount}
+                </span>
+              </div>
+              <button
+                onClick={() => setViewMode(v => v === 'map' ? 'list' : 'map')}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg text-xs font-mono text-slate-400 transition-all"
+              >
+                {viewMode === 'map' ? 'List View' : 'Map View'}
+              </button>
+            </div>
+          </div>
+
+          {/* Pending needs list */}
+          <div className="flex-1 overflow-y-auto">
+            {needs.filter(n => n.status === 'pending').length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-40 text-center p-6">
+                <div className="w-12 h-12 rounded-xl bg-slate-800/50 flex items-center justify-center mb-3">
+                  <svg className="w-6 h-6 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+                  </svg>
+                </div>
+                <p className="text-slate-500 font-mono text-xs">No pending needs</p>
+                <p className="text-slate-600 font-mono text-xs mt-1">All needs have been assigned</p>
+              </div>
+            ) : (
+              <div className="p-3 space-y-2">
+                {needs.filter(n => n.status === 'pending').map((need, index) => (
+                  <button
+                    key={need.id}
+                    onClick={() => handleNeedClick(need)}
+                    className={`w-full text-left p-3 rounded-xl border transition-all animate-fade-in ${
+                      selectedNeed?.id === need.id
+                        ? 'bg-purple-600/20 border-purple-500/50'
+                        : 'bg-slate-800/40 border-slate-700/50 hover:border-slate-600'
+                    }`}
+                    style={{ animationDelay: `${index * 50}ms` }}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-sm font-bold text-white uppercase">{need.type}</span>
+                        {need.isSOS && (
+                          <span className="px-2 py-0.5 bg-red-600/20 border border-red-500/30 rounded text-red-400 text-xs font-mono font-bold animate-pulse">
+                            SOS
+                          </span>
+                        )}
+                      </div>
+                      <span className={`text-xs font-mono font-bold ${
+                        need.urgency === 'high' ? 'text-red-400' :
+                        need.urgency === 'medium' ? 'text-amber-400' :
+                        'text-emerald-400'
+                      }`}>
+                        {need.urgency.toUpperCase()}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 font-mono line-clamp-1">{need.description}</p>
+                    {need.location && (
+                      <div className="flex items-center gap-1 mt-1.5 text-xs text-slate-600">
+                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+                        </svg>
+                        <span>{need.location.lat?.toFixed(3)}, {need.location.lng?.toFixed(3)}</span>
+                      </div>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Selected need detail panel */}
+          <div className="border-t border-slate-800">
+            {selectedNeed ? (
+              <div className="p-5">
+                <div className="flex items-start justify-between mb-4">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-sm font-bold text-white uppercase">{selectedNeed.type}</span>
+                    {selectedNeed.isSOS && (
+                      <span className="px-2 py-0.5 bg-red-600/20 border border-red-500/30 rounded text-red-400 text-xs font-mono font-bold animate-pulse">SOS</span>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setSelectedNeed(null)}
+                    className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-all"
+                  >
+                    <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+
+                <div className={`mb-3 p-3 rounded-lg border ${
+                  selectedNeed.urgency === 'high' ? 'bg-red-950/30 border-red-500/30' :
+                  selectedNeed.urgency === 'medium' ? 'bg-amber-950/30 border-amber-500/30' :
+                  'bg-emerald-950/30 border-emerald-500/30'
+                }`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-mono text-slate-400">Urgency</span>
+                    <span className={`text-sm font-mono font-bold ${
+                      selectedNeed.urgency === 'high' ? 'text-red-400' :
+                      selectedNeed.urgency === 'medium' ? 'text-amber-400' :
+                      'text-emerald-400'
+                    }`}>{selectedNeed.urgency.toUpperCase()}</span>
+                  </div>
+                </div>
+
+                <p className="text-slate-300 text-xs leading-relaxed mb-3 line-clamp-2">{selectedNeed.description}</p>
+
+                <div className="border-t border-slate-800 pt-3">
+                  <h4 className="text-xs font-mono text-slate-500 mb-2 uppercase">
+                    {selectedNeed.isSOS ? 'Emergency Matches (Top 5)' : 'Suggested Matches (Top 3)'}
+                  </h4>
+                  {matches.length === 0 ? (
+                    <div className="py-4 text-center text-slate-500 font-mono text-xs">
+                      {selectedNeed.location ? 'No matches available' : 'No location data — need GPS'}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {matches.map(match => (
+                        <MatchCard
+                          key={match.volunteerId}
+                          match={match}
+                          onApprove={selectedNeed.isSOS ? handleDispatch : handleApprove}
+                          onReject={handleReject}
+                        />
+                      ))}
+                    </div>
                   )}
                 </div>
-                <button
-                  onClick={() => setSelectedNeed(null)}
-                  className="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 flex items-center justify-center transition-all"
-                >
-                  <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
               </div>
-
-              <div className={`mb-4 p-3 rounded-lg border ${
-                selectedNeed.urgency === 'high' ? 'bg-red-950/30 border-red-500/30' :
-                selectedNeed.urgency === 'medium' ? 'bg-amber-950/30 border-amber-500/30' :
-                'bg-emerald-950/30 border-emerald-500/30'
-              }`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono text-slate-400">Urgency</span>
-                  <span className={`text-sm font-mono font-bold ${
-                    selectedNeed.urgency === 'high' ? 'text-red-400' :
-                    selectedNeed.urgency === 'medium' ? 'text-amber-400' :
-                    'text-emerald-400'
-                  }`}>
-                    {selectedNeed.urgency.toUpperCase()}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between mt-2">
-                  <span className="text-xs font-mono text-slate-400">Status</span>
-                  <span className="text-sm font-mono text-slate-300">{selectedNeed.status}</span>
-                </div>
+            ) : (
+              <div className="p-6 text-center">
+                <p className="text-slate-500 font-mono text-xs">Select a pending need to view matches</p>
               </div>
-
-              <div className="mb-6">
-                <h4 className="text-xs font-mono text-slate-500 mb-2 uppercase">Description</h4>
-                <p className="text-slate-300 text-sm leading-relaxed">
-                  {selectedNeed.description}
-                </p>
-              </div>
-
-              {selectedNeed.location && (
-                <div className="mb-6 p-3 bg-slate-800/50 rounded-lg">
-                  <h4 className="text-xs font-mono text-slate-500 mb-2">Coordinates</h4>
-                  <span className="text-sm font-mono text-slate-300">
-                    {selectedNeed.location.lat?.toFixed(6)}, {selectedNeed.location.lng?.toFixed(6)}
-                  </span>
-                </div>
-              )}
-
-              <div className="border-t border-slate-800 pt-5">
-                <h4 className="text-xs font-mono text-slate-500 mb-3 uppercase">
-                  {selectedNeed.isSOS ? 'Emergency Matches (Top 5)' : 'Suggested Matches (Top 3)'}
-                </h4>
-
-                {matches.length === 0 ? (
-                  <div className="text-center py-8 text-slate-500 font-mono text-sm">
-                    No matches available
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {matches.map(match => (
-                      <MatchCard
-                        key={match.volunteerId}
-                        match={match}
-                        onApprove={selectedNeed.isSOS ? handleDispatch : handleApprove}
-                        onReject={() => {}}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="h-full flex flex-col items-center justify-center p-8 text-center">
-              <div className="w-20 h-20 rounded-2xl bg-slate-800/50 flex items-center justify-center mb-6">
-                <svg className="w-10 h-10 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
-                </svg>
-              </div>
-              <p className="text-slate-500 font-mono text-sm mb-2">No need selected</p>
-              <p className="text-slate-600 font-mono text-xs">Click a marker on the map to view details and matches</p>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
@@ -277,7 +325,12 @@ export default function CoordinatorDashboard() {
           from { opacity: 0; transform: translate(-50%, -20px); }
           to { opacity: 1; transform: translate(-50%, 0); }
         }
+        @keyframes fade-in {
+          from { opacity: 0; transform: translateY(8px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
         .animate-slide-down { animation: slide-down 0.3s ease-out; }
+        .animate-fade-in { animation: fade-in 0.35s ease-out forwards; opacity: 0; }
       `}</style>
     </div>
   );
