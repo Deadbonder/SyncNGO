@@ -72,6 +72,21 @@ export default function NeedCard({ need }) {
           </div>
         )}
 
+        {need.images && need.images.length > 0 && (
+          <div className="flex items-center gap-2 mt-3">
+            <div className="flex -space-x-2">
+              {need.images.slice(0, 3).map((img, i) => (
+                <div key={i} className="w-10 h-10 rounded-lg border-2 border-slate-800 overflow-hidden bg-slate-800">
+                  <img src={img} alt="" className="w-full h-full object-cover" />
+                </div>
+              ))}
+            </div>
+            {need.images.length > 3 && (
+              <span className="text-xs text-slate-500 font-mono">+{need.images.length - 3}</span>
+            )}
+          </div>
+        )}
+
         <div className="mt-3 pt-3 border-t border-slate-800/50 flex items-center justify-between">
           <span className="text-xs text-slate-600 font-mono">
             {need.createdAt?.toLocaleString('en-US', {
