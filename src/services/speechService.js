@@ -78,14 +78,23 @@ function transcribeWithWebSpeech(preferredLang = 'en-US') {
       return;
     }
 
+    // Clean up any existing recognition instance
+    if (window._currentRecognition) {
+      try { window._currentRecognition.abort(); } catch (e) {}
+    }
+
     const recognition = new SpeechRecognition();
+    window._currentRecognition = recognition;
     recognition.lang = preferredLang;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
 
     console.log('Using speech recognition with lang:', preferredLang);
 
+    let hasResult = false;
+
     recognition.onresult = (event) => {
+      hasResult = true;
       const transcript = event.results[0][0].transcript;
       const confidence = event.results[0][0].confidence;
       console.log('Speech recognized:', transcript, 'confidence:', confidence);
@@ -96,25 +105,38 @@ function transcribeWithWebSpeech(preferredLang = 'en-US') {
     };
 
     recognition.onerror = (err) => {
-      console.error('Web Speech recognition error:', err.error);
-      // Fall back to English if Hindi fails
-      if (preferredLang !== 'en-US') {
+      console.error('Web Speech recognition error:', err.error, '(lang:', preferredLang, ')');
+      // Only retry once - from Hindi to English
+      if (err.error === 'aborted' && preferredLang !== 'en-US') {
         console.log('Retrying with English...');
+        // Stop current recognition first
+        try { recognition.abort(); } catch (e) {}
+        // Start new recognition with English
         recognition.lang = 'en-US';
-        recognition.start();
+        try { recognition.start(); } catch (e) {
+          reject(new Error('Speech recognition failed to start: ' + e.message));
+        }
+      } else if (err.error === 'no-speech') {
+        // No speech detected - this is not an error, just resolve with empty
+        resolve('');
       } else {
         reject(new Error('Speech recognition failed: ' + err.error));
       }
     };
 
     recognition.onend = () => {
-      console.log('Speech recognition ended');
+      console.log('Speech recognition ended, hadResult:', hasResult);
+      if (!hasResult) {
+        resolve(''); // Return empty if no result was captured
+      }
     };
 
     try {
       recognition.start();
       setTimeout(() => {
-        try { recognition.stop(); } catch (e) {}
+        if (!hasResult) {
+          try { recognition.stop(); } catch (e) {}
+        }
       }, 10000);
     } catch (e) {
       reject(new Error('Speech recognition not available: ' + e.message));

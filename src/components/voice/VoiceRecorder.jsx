@@ -59,6 +59,9 @@ export default function VoiceRecorder({ onRecordingComplete }) {
       };
 
       mediaRecorder.onstop = async () => {
+        // Guard against double-triggering
+        if (mediaRecorderRef.current !== mediaRecorder) return;
+
         setIsRecording(false);
         setProcessing(true);
 
@@ -81,9 +84,9 @@ export default function VoiceRecorder({ onRecordingComplete }) {
       };
 
       mediaRecorder.onerror = (e) => {
-        console.error('MediaRecorder error:', e);
-        setError('Recording failed');
-        cleanup();
+        console.error('MediaRecorder error:', e.error);
+        // Don't cleanup here - onstop will be called and will handle it
+        setError('Recording failed. Tap mic to retry.');
       };
 
       mediaRecorder.start(100);
