@@ -36,6 +36,8 @@ export default function CoordinatorDashboard() {
     );
   }, []);
 
+  // No longer needed - MapResizeTrigger handles this via resizeKey
+
   const handleNeedClick = (need) => {
     setSelectedNeed(need);
     setManualSearch('');
@@ -181,15 +183,17 @@ export default function CoordinatorDashboard() {
       {/* Main content */}
       <div className="flex-1 flex relative z-10">
         {/* Map - toggled by viewMode */}
-        <div className={`relative ${viewMode === 'list' ? 'hidden' : 'flex-1'}`}>
-          <MapContainer
-            center={
-              selectedNeed?.location
-                ? [selectedNeed.location.lat, selectedNeed.location.lng]
-                : mapCenter
-            }
-            zoom={13}
-          >
+        <div className={`relative transition-all duration-200 ${viewMode === 'list' ? 'w-0 h-0 overflow-hidden' : 'flex-1'}`}>
+          <div id="coordinator-map-container" style={{ height: '100%', width: '100%', minHeight: viewMode === 'map' ? 'calc(100vh - 73px)' : '0' }}>
+            <MapContainer
+              center={
+                selectedNeed?.location
+                  ? [selectedNeed.location.lat, selectedNeed.location.lng]
+                  : mapCenter
+              }
+              zoom={13}
+              resizeKey={viewMode}
+            >
             {needs.map(need => (
               <NeedMarker key={need.id} need={need} onClick={handleNeedClick} />
             ))}
@@ -197,6 +201,7 @@ export default function CoordinatorDashboard() {
               <VolunteerMarker key={vol.id} volunteer={vol} />
             ))}
           </MapContainer>
+          </div>
 
           {/* Map legend */}
           <div className="absolute bottom-4 left-4 bg-slate-900/90 backdrop-blur-sm border border-slate-800 rounded-lg p-3">
@@ -222,7 +227,7 @@ export default function CoordinatorDashboard() {
         </div>
 
         {/* Sidebar */}
-        <div className="w-96 bg-slate-900/50 backdrop-blur-sm border-l border-slate-800 overflow-y-auto flex flex-col">
+        <div className="w-96 shrink-0 bg-slate-900/50 backdrop-blur-sm border-l border-slate-800 overflow-y-auto flex flex-col">
           {/* View toggle + pending header */}
           <div className="p-4 border-b border-slate-800">
             <div className="flex items-center justify-between mb-3">
