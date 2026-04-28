@@ -14,9 +14,17 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 
-// Enable Auth persistence (survives browser refresh)
+export const auth = getAuth(app);
+export const db = getFirestore(app);
+export const storage = getStorage(app);
+
+// Enable Auth persistence (survives browser refresh) - must be after auth is defined
 setPersistence(auth, browserLocalPersistence).catch((err) => {
-  console.error('Auth persistence error:', err.code, err.message);
+  if (err.code === 'firebase Persistence error' || err.message?.includes('persistence')) {
+    console.warn('Auth persistence:', err.message);
+  } else {
+    console.error('Auth persistence error:', err.code, err.message);
+  }
 });
 
 // Enable Firestore offline persistence (caches data locally)
@@ -28,7 +36,4 @@ enableIndexedDbPersistence(db).catch((err) => {
   }
 });
 
-export const auth = getAuth(app);
-export const db = getFirestore(app);
-export const storage = getStorage(app);
 export default app;
