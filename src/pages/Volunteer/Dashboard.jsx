@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNeeds } from '../../hooks/useNeeds';
 import { db } from '../../services/firebase';
-import { updateDoc, doc } from 'firebase/firestore';
+import { updateDoc, doc, getDoc } from 'firebase/firestore';
 import MapContainer from '../../components/map/MapContainer';
 import NeedMarker from '../../components/map/NeedMarker';
 
@@ -10,7 +10,22 @@ export default function VolunteerDashboard() {
   const { user, logout } = useAuth();
   const { needs } = useNeeds();
   const [availability, setAvailability] = useState('available');
+  const [myLocation, setMyLocation] = useState(null);
+  const [locationStatus, setLocationStatus] = useState('not_set'); // 'not_set' | 'fetching' | 'set' | 'error'
   const [notification, setNotification] = useState(null);
+
+  // Load current location from Firestore on mount
+  useEffect(() => {
+    if (user?.uid) {
+      const userRef = doc(db, 'users', user.uid);
+      getDoc(userRef).then(snap => {
+        if (snap.exists() && snap.data().location) {
+          setMyLocation(snap.data().location);
+          setLocationStatus('set');
+        }
+      });
+    }
+  }, [user]);
 
   // Filter needs assigned to this volunteer
   const myTasks = needs.filter(n => n.assignedTo === user?.uid);
@@ -26,10 +41,37 @@ export default function VolunteerDashboard() {
   }, [myTasks]);
 
   const toggleAvailability = async () => {
-    // Update availability in Firestore
     const newStatus = availability === 'available' ? 'busy' : 'available';
     setAvailability(newStatus);
-    // Note: In real app, would update user document in Firestore
+    // Persist to Firestore
+    if (user?.uid) {
+      await updateDoc(doc(db, 'users', user.uid), {
+        availability: newStatus,
+      });
+    }
+  };
+
+  const setMyLocationNow = () => {
+    if (!user?.uid) return;
+    setLocationStatus('fetching');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        await updateDoc(doc(db, 'users', user.uid), {
+          location: loc,
+          availability: availability,
+        });
+        setMyLocation(loc);
+        setLocationStatus('set');
+        setNotification({ type: 'success', message: 'Location set! You can now receive task matches.' });
+        setTimeout(() => setNotification(null), 3000);
+      },
+      (err) => {
+        setLocationStatus('error');
+        setNotification({ type: 'error', message: 'Could not get location — check GPS settings' });
+        setTimeout(() => setNotification(null), 3000);
+      }
+    );
   };
 
   const handleStatusUpdate = async (needId, newStatus) => {
@@ -67,6 +109,8 @@ export default function VolunteerDashboard() {
         <div className={`fixed top-20 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl border shadow-2xl animate-slide-down ${
           notification.type === 'success'
             ? 'bg-emerald-600/90 border-emerald-500 text-white'
+            : notification.type === 'error'
+            ? 'bg-red-700/90 border-red-600 text-white'
             : 'bg-blue-600/90 border-blue-500 text-white'
         }`}>
           <span className="font-mono text-sm">{notification.message}</span>
@@ -87,7 +131,27 @@ export default function VolunteerDashboard() {
               <p className="text-xs text-slate-500 font-mono">{user?.email || user?.role}</p>
             </div>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={setMyLocationNow}
+              disabled={locationStatus === 'fetching'}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all ${
+                locationStatus === 'set'
+                  ? 'bg-blue-600/20 border-blue-500/30 text-blue-400 hover:bg-blue-600/30'
+                  : locationStatus === 'fetching'
+                  ? 'bg-slate-800 border-slate-700 text-slate-500 cursor-not-allowed'
+                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:bg-slate-700 hover:text-slate-300'
+              }`}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+              </svg>
+              <span className="text-sm font-mono">
+                {locationStatus === 'set' ? `${myLocation?.lat?.toFixed(2)}, ${myLocation?.lng?.toFixed(2)}` :
+                 locationStatus === 'fetching' ? 'Getting GPS...' :
+                 'Set Location'}
+              </span>
+            </button>
             <button
               onClick={toggleAvailability}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all ${
@@ -136,7 +200,11 @@ export default function VolunteerDashboard() {
               </svg>
             </div>
             <p className="text-slate-500 font-mono text-sm">No tasks assigned</p>
-            <p className="text-slate-600 text-xs mt-1">Waiting for coordinator to assign needs</p>
+            {locationStatus !== 'set' ? (
+              <p className="text-amber-500 font-mono text-xs mt-2">Set your location above to start receiving task matches</p>
+            ) : (
+              <p className="text-slate-600 text-xs mt-1">Waiting for coordinator to assign needs</p>
+            )}
           </div>
         ) : (
           <div className="space-y-4">

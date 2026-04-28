@@ -35,7 +35,8 @@ function createNeedIcon(urgency, isSOS) {
 }
 
 export default function NeedMarker({ need, onClick }) {
-  if (!need.location?.lat) return null;
+  // Only skip if location is truly missing (null/undefined), not just 0
+  if (need.location?.lat == null && need.location?.lng == null) return null;
 
   return (
     <Marker
