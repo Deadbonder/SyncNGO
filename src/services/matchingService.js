@@ -46,10 +46,41 @@ export function calculateMatchScore(volunteer, need, allVolunteers) {
 }
 
 export function getTopMatches(volunteers, need, limit = 3) {
-  if (!need.location) return [];
+  // Always return volunteers even without location — enables manual assignment
+  if (!volunteers || volunteers.length === 0) return [];
 
-  const scored = volunteers.map(v => calculateMatchScore(v, need, volunteers));
+  const scored = volunteers.map(v => {
+    // If volunteer has no location, use worst-case distance (maxDist) → proximity = 0
+    const hasLocation = v.location?.lat && v.location?.lng;
+    const distances = volunteers
+      .filter(x => x.location?.lat && x.location?.lng)
+      .map(x => getDistance(need.location.lat, need.location.lng, x.location.lat, x.location.lng));
+    const maxDist = distances.length > 0 ? Math.max(...distances, 1) : 1000;
+
+    let proximityScore = 0;
+    if (hasLocation) {
+      const d = getDistance(need.location.lat, need.location.lng, v.location.lat, v.location.lng);
+      proximityScore = 1 - (d / maxDist);
+    }
+
+    const availabilityScore = v.availability === 'available' ? 1 : 0;
+    const skillScore = 0.5; // default middle ground
+
+    const totalScore = (0.4 * proximityScore) + (0.3 * availabilityScore) + (0.3 * skillScore);
+
+    return {
+      volunteerId: v.id,
+      volunteerName: v.name || v.email || 'Unknown Volunteer',
+      score: Math.round(totalScore * 100) / 100,
+      distance: hasLocation ? Math.round(getDistance(need.location.lat, need.location.lng, v.location.lat, v.location.lng) * 10) / 10 : null,
+      proximityScore,
+      availabilityScore,
+      skillScore,
+      hasLocation,
+    };
+  });
+
   return scored
     .sort((a, b) => b.score - a.score)
-    .slice(0, need.isSOS ? 5 : limit); // SOS gets top 5
+    .slice(0, need.isSOS ? 5 : limit);
 }

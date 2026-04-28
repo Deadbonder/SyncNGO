@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, setPersistence, browserLocalPersistence } from 'firebase/auth';
-import { getFirestore, enableIndexedDbPersistence } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
@@ -15,7 +15,17 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+
+// Modern Firestore initialization with persistent cache + multi-tab support.
+// Replaces the deprecated enableIndexedDbPersistence() API.
+// persistentMultipleTabManager allows multiple browser tabs to share the
+// same IndexedDB cache without the "failed-precondition" error.
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager(),
+  }),
+});
+
 export const storage = getStorage(app);
 
 // Enable Auth persistence (survives browser refresh) - must be after auth is defined
@@ -24,15 +34,6 @@ setPersistence(auth, browserLocalPersistence).catch((err) => {
     console.warn('Auth persistence:', err.message);
   } else {
     console.error('Auth persistence error:', err.code, err.message);
-  }
-});
-
-// Enable Firestore offline persistence (caches data locally)
-enableIndexedDbPersistence(db).catch((err) => {
-  if (err.code === 'failed-precondition') {
-    console.warn('Firestore offline persistence: Multiple tabs open');
-  } else if (err.code === 'unimplemented') {
-    console.warn('Firestore offline persistence: Browser not supported');
   }
 });
 

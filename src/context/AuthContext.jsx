@@ -30,41 +30,59 @@ export function AuthProvider({ children }) {
       return;
     }
 
-    // Real Firebase mode - use persistent localStorage-based user
-    // This avoids Firebase Anonymous creating new users on each login
-    const storedUser = localStorage.getItem('syncngo_demo_user');
-    if (storedUser) {
-      const parsed = JSON.parse(storedUser);
-      // Use stored UID (which is the DEMO_USER_ID) for consistency
-      if (parsed.uid !== DEMO_USER_ID) {
-        parsed.uid = DEMO_USER_ID;
-        localStorage.setItem('syncngo_demo_user', JSON.stringify(parsed));
-      }
-      setUser(parsed);
-      setLoading(false);
-      setFirebaseReady(true);
-
-      // Still set up auth listener for Firebase completeness
-      const unsubscribe = onAuthStateChanged(auth, () => {});
-      return unsubscribe;
-    }
-
-    // No stored user - sign in anonymously (first time)
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+    // Real Firebase mode:
+    // We ALWAYS listen for auth state and ensure we have a Firebase session.
+    // This is critical because Firestore security rules require
+    // request.auth != null — without an active Firebase auth session,
+    // onSnapshot returns 0 docs (permission-denied) after refresh.
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
-        // Create persistent demo user using Firebase UID
-        const demoUser = {
-          uid: DEMO_USER_ID, // Always use consistent demo UID
-          email: firebaseUser.email || 'demo@syncngo.demo',
-          role: localStorage.getItem('syncngo_role') || 'field_worker',
-          firebaseUid: firebaseUser.uid, // Keep Firebase UID for reference
-        };
-        localStorage.setItem('syncngo_demo_user', JSON.stringify(demoUser));
-        setUser(demoUser);
+        // Firebase session is alive. Restore or create demo user.
+        const storedUser = localStorage.getItem('syncngo_demo_user');
+        if (storedUser) {
+          const parsed = JSON.parse(storedUser);
+          parsed.uid = DEMO_USER_ID;
+          parsed.firebaseUid = firebaseUser.uid;
+          setUser(parsed);
+        } else {
+          // First-time login, shouldn't normally hit this after loginAsRole
+          const demoUser = {
+            uid: DEMO_USER_ID,
+            email: firebaseUser.email || 'demo@syncngo.demo',
+            role: localStorage.getItem('syncngo_role') || 'field_worker',
+            firebaseUid: firebaseUser.uid,
+          };
+          localStorage.setItem('syncngo_demo_user', JSON.stringify(demoUser));
+          setUser(demoUser);
+        }
+        setFirebaseReady(true);
+        setLoading(false);
+      } else {
+        // No Firebase session (page refresh killed it, or first visit).
+        // If we have a stored user, we need to re-authenticate silently.
+        const storedUser = localStorage.getItem('syncngo_demo_user');
+        if (storedUser) {
+          console.log('[Auth] Stored user found but no Firebase session — re-authenticating...');
+          try {
+            await signInAnonymously(auth);
+            // onAuthStateChanged will fire again with the new firebaseUser,
+            // so we don't set state here — let the next callback handle it.
+          } catch (err) {
+            console.error('[Auth] Re-auth failed:', err);
+            // Still show the UI with stored user, but reads/writes will fail
+            const parsed = JSON.parse(storedUser);
+            parsed.uid = DEMO_USER_ID;
+            setUser(parsed);
+            setLoading(false);
+          }
+        } else {
+          // No stored user and no Firebase session = truly logged out
+          setUser(null);
+          setLoading(false);
+        }
       }
-      setLoading(false);
-      setFirebaseReady(true);
     });
+
     return unsubscribe;
   }, []);
 
@@ -81,14 +99,14 @@ export function AuthProvider({ children }) {
     };
     localStorage.setItem('syncngo_demo_user', JSON.stringify(demoUser));
     setUser(demoUser);
-    console.log('Login:', role, 'UID:', DEMO_USER_ID);
+    console.log('[Auth] Login:', role, 'UID:', DEMO_USER_ID);
 
-    // For non-demo mode, also sign in to Firebase for API access
+    // For non-demo mode, also sign in to Firebase for Firestore access
     if (!isDemoMode) {
       try {
         await signInAnonymously(auth);
       } catch (err) {
-        console.warn('Firebase anon sign-in failed:', err);
+        console.warn('[Auth] Firebase anon sign-in failed:', err);
       }
     }
   };
@@ -97,24 +115,21 @@ export function AuthProvider({ children }) {
     const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
     const isDemoMode = !apiKey || apiKey === 'demo' || apiKey === 'demo-key';
 
-    // Keep demo user data for persistence - don't clear on logout
-    const stored = localStorage.getItem('syncngo_demo_user');
-    if (stored) {
-      const parsed = JSON.parse(stored);
-      console.log('Logout - preserving user data with UID:', parsed.uid);
-    }
+    // Clear localStorage so re-auth loop doesn't trigger on next visit
+    localStorage.removeItem('syncngo_demo_user');
+    localStorage.removeItem('syncngo_role');
+    console.log('[Auth] Logout — cleared stored user');
 
     // For non-demo mode, sign out of Firebase
     if (!isDemoMode) {
       try {
         await auth.signOut();
       } catch (err) {
-        console.warn('Firebase sign-out failed:', err);
+        console.warn('[Auth] Firebase sign-out failed:', err);
       }
     }
 
     // Clear React state to reflect logged-out status
-    // localStorage preserves data for session restoration
     setUser(null);
   };
 

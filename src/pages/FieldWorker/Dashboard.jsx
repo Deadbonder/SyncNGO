@@ -3,49 +3,37 @@ import NeedForm from '../../components/needs/NeedForm';
 import NeedCard from '../../components/needs/NeedCard';
 import SOSButton from '../../components/sos/SOSButton';
 import { db } from '../../services/firebase';
-import { collection, addDoc, query, where, onSnapshot } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useAuth } from '../../context/AuthContext';
+import { useNeeds } from '../../hooks/useNeeds';
 import { getPendingNeeds, removePendingNeed } from '../../utils/offlineStorage';
 
 export default function FieldWorkerDashboard() {
   const { user, logout } = useAuth();
-  const [needs, setNeeds] = useState([]);
+  // useNeeds subscribes to ALL needs in Firestore via onSnapshot.
+  // We filter client-side by submittedBy so we don't depend on
+  // auth timing (avoids the refresh / logout race condition).
+  const { needs: allNeeds, error: needsError } = useNeeds();
+  const myNeeds = allNeeds.filter(n => n.submittedBy === user?.uid);
+
   const [offlineCount, setOfflineCount] = useState(0);
   const [recentAlert, setRecentAlert] = useState(null);
   const [debugInfo, setDebugInfo] = useState(null);
 
+  // Refresh offline count on mount
   useEffect(() => {
-    console.log('FieldWorkerDashboard: user changed:', user);
-    if (!user?.uid) return;
-
-    console.log('Setting up Firestore listener for:', user.uid);
-    const q = query(collection(db, 'needs'), where('submittedBy', '==', user.uid));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      console.log('Firestore snapshot received:', snapshot.docs.length, 'docs');
-      setNeeds(snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        createdAt: doc.data().createdAt?.toDate(),
-      })));
-    }, (error) => {
-      console.error('Firestore listener error:', error);
-      setDebugInfo('Firestore error: ' + error.message);
-    });
-
     setOfflineCount(getPendingNeeds().length);
-
-    return unsubscribe;
-  }, [user?.uid]);
+  }, []);
 
   useEffect(() => {
-    if (needs.length > 0) {
-      const lastNeed = needs[0];
+    if (myNeeds.length > 0) {
+      const lastNeed = myNeeds[0];
       if (lastNeed.status === 'assigned') {
         setRecentAlert({ type: 'success', message: 'Need assigned to volunteer!' });
         setTimeout(() => setRecentAlert(null), 4000);
       }
     }
-  }, [needs]);
+  }, [myNeeds]);
 
   const handleSOS = async () => {
     console.log('handleSOS called');
@@ -61,7 +49,7 @@ export default function FieldWorkerDashboard() {
           location: { lat: pos.coords.latitude, lng: pos.coords.longitude },
           description: 'SOS EMERGENCY - Immediate assistance required',
           submittedBy: user?.uid,
-          createdAt: new Date(),
+          createdAt: serverTimestamp(),
         };
         const docRef = await addDoc(collection(db, 'needs'), sosNeed);
         console.log('SOS submitted, doc ID:', docRef.id);
@@ -91,7 +79,7 @@ export default function FieldWorkerDashboard() {
           status: 'pending',
           location: { lat: pos.coords.latitude, lng: pos.coords.longitude },
           submittedBy: user?.uid,
-          createdAt: new Date(),
+          createdAt: serverTimestamp(),
         });
         console.log('Need submitted, doc ID:', docRef.id);
         setRecentAlert({ type: 'success', message: 'Need submitted successfully' });
@@ -202,10 +190,16 @@ export default function FieldWorkerDashboard() {
           <div className="flex items-center gap-3 mb-6">
             <div className="w-1 h-8 bg-slate-600 rounded-full" />
             <h2 className="font-mono text-xl font-bold text-white">My Submissions</h2>
-            <span className="px-2 py-1 bg-slate-800 rounded text-xs font-mono text-slate-400">{needs.length}</span>
+            <span className="px-2 py-1 bg-slate-800 rounded text-xs font-mono text-slate-400">{myNeeds.length}</span>
           </div>
 
-          {needs.length === 0 ? (
+          {needsError && (
+            <div className="mb-4 p-3 bg-red-950/30 border border-red-500/30 rounded-lg">
+              <p className="text-red-400 font-mono text-xs">⚠ Firestore error: {needsError}</p>
+            </div>
+          )}
+
+          {myNeeds.length === 0 ? (
             <div className="bg-slate-900/40 border border-slate-800/50 rounded-2xl p-12 text-center">
               <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-slate-800/50 flex items-center justify-center">
                 <svg className="w-8 h-8 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -217,7 +211,7 @@ export default function FieldWorkerDashboard() {
             </div>
           ) : (
             <div className="space-y-3">
-              {needs.map((need, index) => (
+              {myNeeds.map((need, index) => (
                 <div
                   key={need.id}
                   className="animate-fade-in"
