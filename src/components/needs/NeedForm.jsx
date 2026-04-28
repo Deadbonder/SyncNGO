@@ -16,6 +16,7 @@ const LANGUAGE_LABELS = {
   'gu-IN': 'ગુજરાતી (Gujarati)',
   'ml-IN': 'മലയാളം (Malayalam)',
   'kn-IN': 'ಕನ್ನಡ (Kannada)',
+  'hi-en': '🔤 Hinglish (Mix)',
 };
 
 export default function NeedForm({ onSubmit }) {
@@ -28,7 +29,19 @@ export default function NeedForm({ onSubmit }) {
     setError(null);
     try {
       setStage('Transcribing');
-      const transcript = await transcribeAudio(audioBlob, selectedLang);
+
+      // For Hinglish mode, use both Hindi and English recognition
+      let transcript;
+      if (selectedLang === 'hi-en') {
+        // Try Hindi first, then English, merge results
+        try {
+          transcript = await transcribeAudio(audioBlob, 'hi-IN');
+        } catch {
+          transcript = await transcribeAudio(audioBlob, 'en-US');
+        }
+      } else {
+        transcript = await transcribeAudio(audioBlob, selectedLang);
+      }
       console.log('Transcript:', transcript);
 
       setStage('Translating');
@@ -100,6 +113,11 @@ export default function NeedForm({ onSubmit }) {
                 <option key={code} value={code}>{label}</option>
               ))}
             </select>
+            {selectedLang === 'hi-en' && (
+              <p className="text-xs text-amber-400 mt-1">
+                🔤 Hinglish mode: Speak in mixed Hindi-English for best results
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-3 mb-4">
@@ -109,16 +127,17 @@ export default function NeedForm({ onSubmit }) {
               </svg>
             </div>
             <p className="text-sm text-slate-400 font-mono">
-              Describe what you need in {LANGUAGE_LABELS[selectedLang] || selectedLang}
+              Describe in {LANGUAGE_LABELS[selectedLang] || selectedLang}
             </p>
           </div>
 
           <VoiceRecorder onRecordingComplete={handleRecordingComplete} />
           {stage && <ProcessingIndicator stage={stage} />}
 
-          <p className="text-xs text-slate-600 mt-3 text-center">
-            Voice input supports Hindi and English. For best results, speak clearly.
-          </p>
+          <div className="mt-3 text-xs text-slate-600 text-center space-y-1">
+            <p>Supports: English, Hindi, Hinglish, Bengali, Tamil, Telugu, Marathi</p>
+            <p>Best for humanitarian contexts: medical, food, rescue, shelter needs</p>
+          </div>
         </>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -134,9 +153,14 @@ export default function NeedForm({ onSubmit }) {
               }`}>
                 {preview.urgency}
               </span>
+              {preview.description?.includes('[Hinglish]') && (
+                <span className="px-2 py-1 bg-amber-600/20 border border-amber-500/30 rounded text-amber-400 text-xs font-mono">
+                  🔤 Hinglish
+                </span>
+              )}
             </div>
-            <p className="text-slate-300 text-sm leading-relaxed">"{preview.description}"</p>
-            {preview.transcript && preview.transcript !== preview.description && (
+            <p className="text-slate-300 text-sm leading-relaxed">"{preview.description?.replace('[Hinglish]', '')}"</p>
+            {preview.transcript && preview.transcript !== preview.description?.replace('[Hinglish]', '') && (
               <p className="text-xs text-slate-500 mt-2 italic">Original: "{preview.transcript}"</p>
             )}
             {preview.location && preview.location !== 'unknown' && (

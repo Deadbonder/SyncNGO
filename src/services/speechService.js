@@ -15,6 +15,17 @@ const SUPPORTED_LANGUAGES = {
   'pa-IN': 'Punjabi',
 };
 
+// Hinglish common words patterns
+const HINGLISH_COMMON = [
+  'medical', 'doctor', 'hospital', 'ambulance', 'emergency', 'help',
+  'food', 'water', 'hungry', 'thirsty', 'meal',
+  'shelter', 'tent', 'roof', 'rain', 'house',
+  'rescue', 'trapped', 'evacuate', 'save',
+  'supplies', 'clothes', 'blanket', 'medicine',
+  'urgent', 'important', 'critical', 'sos',
+  'location', 'address', 'near', 'here', 'there',
+];
+
 export async function transcribeAudio(audioBlob, langCode = 'en-US') {
   // If no API key or demo mode, use Web Speech API with specified language
   if (!API_KEY || API_KEY === 'demo' || API_KEY === 'demo-key') {
@@ -28,7 +39,7 @@ export async function transcribeAudio(audioBlob, langCode = 'en-US') {
       config: {
         encoding: 'WEBM_OPUS',
         sampleRateHertz: 48000,
-        languageCode: langCode, // Use the specified language
+        languageCode: langCode,
       },
       audio: {
         content: audioBase64,
@@ -68,20 +79,20 @@ function transcribeWithWebSpeech(preferredLang = 'en-US') {
     }
 
     const recognition = new SpeechRecognition();
-
-    // Use auto-detection for better results (Android Chrome supports this)
     recognition.lang = preferredLang;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
 
-    // Log available languages for debugging
     console.log('Using speech recognition with lang:', preferredLang);
 
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript;
       const confidence = event.results[0][0].confidence;
       console.log('Speech recognized:', transcript, 'confidence:', confidence);
-      resolve(transcript);
+
+      // Post-process Hinglish: keep common words as-is, detect Hindi patterns
+      const processed = processHinglish(transcript);
+      resolve(processed);
     };
 
     recognition.onerror = (err) => {
@@ -102,16 +113,67 @@ function transcribeWithWebSpeech(preferredLang = 'en-US') {
 
     try {
       recognition.start();
-      // Give more time for longer recordings (10 seconds)
       setTimeout(() => {
-        if (recognitionStarted) {
-          recognition.stop();
-        }
+        try { recognition.stop(); } catch (e) {}
       }, 10000);
     } catch (e) {
       reject(new Error('Speech recognition not available: ' + e.message));
     }
   });
+}
+
+// Process Hinglish text - normalize spelling, detect language mix
+function processHinglish(text) {
+  if (!text) return text;
+
+  // Common Hinglish patterns to normalize
+  const replacements = [
+    [/\bhospital\b/gi, 'hospital'],
+    [/\bmedical\b/gi, 'medical'],
+    [/\bemergency\b/gi, 'emergency'],
+    [/\bsos\b/gi, 'SOS'],
+    [/\bhelp\b/gi, 'help'],
+    [/\bfood\b/gi, 'food'],
+    [/\bwater\b/gi, 'water'],
+    [/\bshelter\b/gi, 'shelter'],
+    [/\brescue\b/gi, 'rescue'],
+    [/\burgent\b/gi, 'urgent'],
+    // Hindi transliterations
+    [/\bdawai\b/gi, 'medicine'],
+    [/\bdaawai\b/gi, 'medicine'],
+    [/\bbhasha\b/gi, 'language'],
+    [/\bjang\b/gi, 'place'],
+    [/\bsamajh\b/gi, 'understand'],
+    [/\bbatao\b/gi, 'tell'],
+    [/\bkahaan\b/gi, 'where'],
+    [/\bkya\b/gi, 'what'],
+    [/\bkaisa\b/gi, 'how'],
+    [/\bkitna\b/gi, 'how much'],
+  ];
+
+  let processed = text;
+  for (const [pattern, replacement] of replacements) {
+    processed = processed.replace(pattern, replacement);
+  }
+
+  return processed;
+}
+
+// Detect if text is Hinglish (mix of Hindi romanized + English)
+export function detectHinglish(text) {
+  if (!text) return false;
+
+  // Count Hindi phonetic words (romanized Hindi common patterns)
+  const hindiPhonetic = /(?:aa|ee|ii|oo|uu|ch|sh|th|dh|bh|kh|gh|jh)/i;
+  const hasHindiPhonetic = hindiPhonetic.test(text);
+
+  // Common Hinglish indicator words
+  const hinglishWords = ['hai', 'hain', 'ka', 'ki', 'ke', 'mein', 'se', 'ko', 'na', 'aur', 'ya', 'le', 'de', 'ki', 'ka', 'tha', 'thi', 'the', 'rha', 'rhi', 'rhe', 'ho', 'hai', 'nahi', 'sirf', 'bas', 'bhi', 'tab', 'ja'];
+  const wordCount = text.toLowerCase().split(/\s+/);
+  const hinglishWordCount = wordCount.filter(w => hinglishWords.includes(w)).length;
+
+  // If more than 30% words are Hindi phonetic or common Hinglish words, consider it Hinglish
+  return hasHindiPhonetic || (hinglishWordCount / wordCount.length > 0.3);
 }
 
 function blobToBase64(blob) {

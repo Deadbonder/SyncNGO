@@ -1,3 +1,5 @@
+import { detectHinglish } from './speechService';
+
 const API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent';
 
@@ -9,11 +11,15 @@ export async function extractNeedData(text) {
   }
 
   try {
+    // Add Hinglish detection to prompt
+    const isHinglish = detectHinglish(text);
+    const langHint = isHinglish ? ' (Note: This may be in Hinglish - mixed Hindi in romanized format)' : '';
+
     const prompt = `You are an NGO field report analyzer. Extract from the following text:
 - type: one of [medical, food, shelter, rescue, supplies, other]
 - urgency: one of [high, medium, low]
 - location: any location mentioned (or "unknown")
-- description: brief summary
+- description: brief summary${langHint}
 
 Return ONLY valid JSON like: {"type":"medical","urgency":"high","location":"near tent 5","description":"..."}
 
@@ -51,21 +57,60 @@ function fallbackExtract(text) {
   let type = 'other';
   let urgency = 'medium';
 
-  if (/medical|injury|ambulance|sick|doctor|hospital/i.test(lowerText)) type = 'medical';
-  else if (/food|hunger|meal|water|hungry/i.test(lowerText)) type = 'food';
-  else if (/shelter|roof|rain|housing|tent/i.test(lowerText)) type = 'shelter';
-  else if (/rescue|trapped|evacuation|help|sos|emergency/i.test(lowerText)) type = 'rescue';
-  else if (/supplies|clothes|blanket|equipment/i.test(lowerText)) type = 'supplies';
+  // Hinglish detection
+  const isHinglish = detectHinglish(text);
 
-  if (/urgent|emergency|critical|dying|immediate|sos/i.test(lowerText)) urgency = 'high';
-  else if (/low|minor|small|not urgent/i.test(lowerText)) urgency = 'low';
+  // Medical keywords (including Hinglish)
+  if (/medical|injury|ambulance|sick|doctor|hospital|dawai|daawai|ilaj|treatment/i.test(lowerText)) {
+    type = 'medical';
+  }
+  // Food keywords (including Hinglish)
+  else if (/food|hunger|meal|water|hungry|thirsty|khana|pani|roti|sabzi/i.test(lowerText)) {
+    type = 'food';
+  }
+  // Shelter keywords (including Hinglish)
+  else if (/shelter|roof|rain|housing|tent|jhopri|chhaya|makan|ghadi/i.test(lowerText)) {
+    type = 'shelter';
+  }
+  // Rescue keywords (including Hinglish)
+  else if (/rescue|trapped|evacuation|help|sos|emergency|naukri|save|bacna|bacha| Bachao/i.test(lowerText)) {
+    type = 'rescue';
+  }
+  // Supplies keywords (including Hinglish)
+  else if (/supplies|clothes|blanket|equipment|kapda|kambal|chesra|sewan|samagri/i.test(lowerText)) {
+    type = 'supplies';
+  }
+
+  // Urgency detection (including Hinglish)
+  if (/urgent|emergency|critical|dying|immediate|sos|jaldi|tawaja|critical|bahut|adhik/i.test(lowerText)) {
+    urgency = 'high';
+  }
+  else if (/low|minor|small|not urgent|kam|thoda|chhota/i.test(lowerText)) {
+    urgency = 'low';
+  }
 
   // Try to extract location from text
   let location = 'unknown';
-  const locationMatch = text.match(/near|in|at|around\s+([A-Za-z0-9\s]+)/i);
-  if (locationMatch && locationMatch[1]) {
-    location = locationMatch[1].trim();
+  const locationPatterns = [
+    /(?:near|in|at|around|here|there)\s+([A-Za-z0-9\s]+?)(?:\s|,|\.|and|$)/i,
+    /location[:\s]+([A-Za-z0-9\s]+?)(?:\s|,|\.|and|$)/i,
+    /(?:tent|house|building|school|church|mandir|mosque|shop|store|floor|room|area)\s+([^,.\n]+)/i,
+    /([A-Za-z]+(?:nagar|ganj|chowk|bazaar|puram|colony|gate|marg|road|street|hamlet|village))/i,
+  ];
+
+  for (const pattern of locationPatterns) {
+    const match = text.match(pattern);
+    if (match && match[1]) {
+      location = match[1].trim();
+      if (location.length > 3 && location.length < 50) break;
+    }
   }
 
-  return { type, urgency, location, description: text.slice(0, 100) };
+  // Add Hinglish note to description if detected
+  let description = text.slice(0, 150);
+  if (isHinglish) {
+    description += ' [Hinglish]';
+  }
+
+  return { type, urgency, location, description };
 }
