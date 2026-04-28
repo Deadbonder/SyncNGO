@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNeeds } from '../../hooks/useNeeds';
 import { db } from '../../services/firebase';
-import { updateDoc, doc, getDoc, setDoc } from 'firebase/firestore';
+import { updateDoc, doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import MapContainer from '../../components/map/MapContainer';
 import NeedMarker from '../../components/map/NeedMarker';
 
@@ -13,6 +13,10 @@ export default function VolunteerDashboard() {
   const [myLocation, setMyLocation] = useState(null);
   const [locationStatus, setLocationStatus] = useState('not_set'); // 'not_set' | 'fetching' | 'set' | 'error'
   const [notification, setNotification] = useState(null);
+  const [completingTask, setCompletingTask] = useState(null); // task being completed
+  const [reportData, setReportData] = useState({ resourcesUsed: '', outcomeNotes: '' });
+  const [showReportPreview, setShowReportPreview] = useState(false); // show report after completion
+  const [completedReport, setCompletedReport] = useState(null); // stored report data
 
   // Load current location from Firestore on mount
   useEffect(() => {
@@ -329,19 +333,57 @@ export default function VolunteerDashboard() {
 
                   {/* Action button */}
                   {nextAction && (
-                    <button
-                      onClick={() => handleStatusUpdate(task.id, nextAction.next)}
-                      className={`w-full py-3 rounded-lg font-mono font-medium transition-all flex items-center justify-center gap-2 ${
-                        nextAction.color === 'blue' ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30' :
-                        nextAction.color === 'amber' ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30' :
-                        'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30'
-                      }`}
-                    >
-                      <span>{nextAction.label}</span>
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                      </svg>
-                    </button>
+                    nextAction.next === 'completed' ? (
+                      <button
+                        onClick={() => setCompletingTask(task)}
+                        className="w-full py-3 rounded-lg font-mono font-medium transition-all flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30"
+                      >
+                        <span>Complete Task</span>
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleStatusUpdate(task.id, nextAction.next)}
+                        className={`w-full py-3 rounded-lg font-mono font-medium transition-all flex items-center justify-center gap-2 ${
+                          nextAction.color === 'blue' ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-lg shadow-blue-600/30' :
+                          'bg-amber-600 hover:bg-amber-500 text-white shadow-lg shadow-amber-600/30'
+                        }`}
+                      >
+                        <span>{nextAction.label}</span>
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                      </button>
+                    )
+                  )}
+                  {/* Completed badge */}
+                  {task.status === 'completed' && (
+                    <div className="mt-3 p-4 bg-emerald-950/30 border border-emerald-500/30 rounded-xl">
+                      <div className="flex items-center gap-2 mb-2">
+                        <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span className="text-emerald-400 text-sm font-mono font-bold">Task Completed</span>
+                      </div>
+                      {task.completedAt && (
+                        <p className="text-xs text-slate-500 font-mono mb-3">
+                          {task.completedAt?.toDate?.() ? task.completedAt.toDate().toLocaleString() : task.completedAt}
+                        </p>
+                      )}
+                      {task.report && (
+                        <button
+                          onClick={() => {
+                            setCompletedReport(task.report);
+                            setShowReportPreview(true);
+                          }}
+                          className="text-xs font-mono text-blue-400 hover:text-blue-300 underline"
+                        >
+                          View Report
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               );
@@ -349,6 +391,184 @@ export default function VolunteerDashboard() {
           </div>
         )}
       </main>
+
+      {/* Task Completion Modal */}
+      {completingTask && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+            {/* Modal header */}
+            <div className="bg-slate-800 px-6 py-4 border-b border-slate-700">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center">
+                  <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="font-mono text-white font-bold">Complete Task</h3>
+                  <p className="text-xs text-slate-400 font-mono">{completingTask.type}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal body */}
+            <div className="p-6 space-y-5">
+              <p className="text-slate-400 text-sm font-mono">
+                Provide a few details to generate the completion report.
+              </p>
+
+              <div>
+                <label className="block text-xs font-mono text-slate-500 mb-2 uppercase tracking-wide">
+                  Resources Used
+                </label>
+                <input
+                  type="text"
+                  value={reportData.resourcesUsed}
+                  onChange={(e) => setReportData(d => ({ ...d, resourcesUsed: e.target.value }))}
+                  placeholder="e.g. 2 first aid kits, 5 blankets, water bottles"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-slate-200 font-mono text-sm placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono text-slate-500 mb-2 uppercase tracking-wide">
+                  Outcome Notes
+                </label>
+                <textarea
+                  value={reportData.outcomeNotes}
+                  onChange={(e) => setReportData(d => ({ ...d, outcomeNotes: e.target.value }))}
+                  placeholder="Describe what was done, condition of the person/area, any follow-up needed..."
+                  rows={4}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 text-slate-200 font-mono text-sm placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 transition-colors resize-none"
+                />
+              </div>
+            </div>
+
+            {/* Modal footer */}
+            <div className="px-6 py-4 bg-slate-800/50 border-t border-slate-700 flex items-center justify-end gap-3">
+              <button
+                onClick={() => { setCompletingTask(null); setReportData({ resourcesUsed: '', outcomeNotes: '' }); }}
+                className="px-4 py-2 text-slate-400 hover:text-white font-mono text-sm transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={async () => {
+                  const needRef = doc(db, 'needs', completingTask.id);
+                  const completedAt = new Date();
+                  const report = {
+                    taskId: completingTask.id,
+                    volunteerId: user?.uid,
+                    volunteerEmail: user?.email,
+                    type: completingTask.type,
+                    description: completingTask.description,
+                    location: completingTask.location,
+                    completedAt: completedAt.toISOString(),
+                    resourcesUsed: reportData.resourcesUsed || 'None reported',
+                    outcomeNotes: reportData.outcomeNotes || 'No notes provided',
+                    status: 'completed',
+                  };
+                  await updateDoc(needRef, {
+                    status: 'completed',
+                    completedAt: serverTimestamp(),
+                    resourcesUsed: reportData.resourcesUsed || 'None reported',
+                    outcomeNotes: reportData.outcomeNotes || 'No notes provided',
+                    report,
+                  });
+                  // Update tasks doc too
+                  const { collection, query, where } = await import('firebase/firestore');
+                  const q = query(collection(db, 'tasks'), where('needId', '==', completingTask.id));
+                  const { getDocs } = await import('firebase/firestore');
+                  const snap = await getDocs(q);
+                  for (const d of snap.docs) {
+                    await updateDoc(doc(db, 'tasks', d.id), { status: 'completed', report });
+                  }
+                  setCompletingTask(null);
+                  setReportData({ resourcesUsed: '', outcomeNotes: '' });
+                  setCompletedReport(report);
+                  setShowReportPreview(true);
+                  setNotification({ type: 'success', message: 'Task completed! Report generated.' });
+                  setTimeout(() => setNotification(null), 4000);
+                }}
+                className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-mono text-sm rounded-lg transition-colors shadow-lg shadow-emerald-600/30"
+              >
+                Generate Report & Complete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Report Preview Modal */}
+      {showReportPreview && completedReport && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="bg-emerald-900/30 px-6 py-4 border-b border-emerald-500/30">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center">
+                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  </div>
+                  <div>
+                    <h3 className="font-mono text-emerald-400 font-bold">Task Report</h3>
+                    <p className="text-xs text-emerald-500/70 font-mono">Auto-generated on completion</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => { setShowReportPreview(false); setCompletedReport(null); }}
+                  className="text-slate-400 hover:text-white transition-colors"
+                >
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-xs font-mono text-slate-500 uppercase tracking-wide mb-1">Type</p>
+                  <p className="text-white font-mono text-sm font-bold">{completedReport.type}</p>
+                </div>
+                <div>
+                  <p className="text-xs font-mono text-slate-500 uppercase tracking-wide mb-1">Completed</p>
+                  <p className="text-slate-300 font-mono text-xs">{new Date(completedReport.completedAt).toLocaleString()}</p>
+                </div>
+              </div>
+              {completedReport.location && (
+                <div>
+                  <p className="text-xs font-mono text-slate-500 uppercase tracking-wide mb-1">Location</p>
+                  <p className="text-slate-300 font-mono text-xs">
+                    {completedReport.location.lat?.toFixed(4)}, {completedReport.location.lng?.toFixed(4)}
+                  </p>
+                </div>
+              )}
+              <div>
+                <p className="text-xs font-mono text-slate-500 uppercase tracking-wide mb-1">Volunteer</p>
+                <p className="text-slate-300 font-mono text-xs">{completedReport.volunteerEmail}</p>
+              </div>
+              <div>
+                <p className="text-xs font-mono text-slate-500 uppercase tracking-wide mb-1">Resources Used</p>
+                <p className="text-white font-mono text-sm">{completedReport.resourcesUsed}</p>
+              </div>
+              <div>
+                <p className="text-xs font-mono text-slate-500 uppercase tracking-wide mb-1">Outcome Notes</p>
+                <p className="text-slate-300 font-mono text-sm leading-relaxed">{completedReport.outcomeNotes}</p>
+              </div>
+            </div>
+            <div className="px-6 py-4 bg-slate-800/50 border-t border-slate-700 flex justify-end">
+              <button
+                onClick={() => { setShowReportPreview(false); setCompletedReport(null); }}
+                className="px-5 py-2 bg-slate-700 hover:bg-slate-600 text-white font-mono text-sm rounded-lg transition-colors"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <style>{`
         @keyframes slide-down {
