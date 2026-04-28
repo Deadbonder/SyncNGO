@@ -227,7 +227,16 @@ export default function VolunteerDashboard() {
 
       {/* Map section */}
       <div className="relative z-10 h-72 border-b border-slate-800">
-        <MapContainer>
+        <MapContainer
+          center={
+            myTasks.filter(t => t.location)[0]?.location
+              ? [myTasks.filter(t => t.location)[0].location.lat, myTasks.filter(t => t.location)[0].location.lng]
+              : myLocation
+                ? [myLocation.lat, myLocation.lng]
+                : [20.5937, 78.9629]
+          }
+          zoom={13}
+        >
           {myTasks.filter(t => t.location).map(task => (
             <NeedMarker key={task.id} need={task} />
           ))}

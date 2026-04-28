@@ -40,6 +40,7 @@ export default function CoordinatorDashboard() {
     setSelectedNeed(need);
     setManualSearch('');
     if (need.location) {
+      setMapCenter([need.location.lat, need.location.lng]);
       const topMatches = getTopMatches(availableVolunteers, need);
       setMatches(topMatches);
     } else {
@@ -181,7 +182,14 @@ export default function CoordinatorDashboard() {
       <div className="flex-1 flex relative z-10">
         {/* Map - toggled by viewMode */}
         <div className={`relative ${viewMode === 'list' ? 'hidden' : 'flex-1'}`}>
-          <MapContainer center={mapCenter} zoom={13}>
+          <MapContainer
+            center={
+              selectedNeed?.location
+                ? [selectedNeed.location.lat, selectedNeed.location.lng]
+                : mapCenter
+            }
+            zoom={13}
+          >
             {needs.map(need => (
               <NeedMarker key={need.id} need={need} onClick={handleNeedClick} />
             ))}
