@@ -7,7 +7,7 @@ import NeedMarker from '../../components/map/NeedMarker';
 import VolunteerMarker from '../../components/map/VolunteerMarker';
 import MatchCard from '../../components/matching/MatchCard';
 import { db } from '../../services/firebase';
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc, updateDoc, addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { getTopMatches } from '../../services/matchingService';
 
 export default function CoordinatorDashboard() {
@@ -45,29 +45,63 @@ export default function CoordinatorDashboard() {
 
   const handleApprove = async (volunteerId) => {
     if (!selectedNeed) return;
-    await updateDoc(doc(db, 'needs', selectedNeed.id), {
-      assignedTo: volunteerId,
-      status: 'assigned',
-      approvedBy: user?.uid,
-    });
-    setRecentAction({ type: 'success', message: 'Volunteer assigned!' });
-    setSelectedNeed(null);
-    setMatches([]);
-    setTimeout(() => setRecentAction(null), 3000);
+    try {
+      const needRef = doc(db, 'needs', selectedNeed.id);
+
+      // 1. Update the need: mark as assigned
+      await updateDoc(needRef, {
+        assignedTo: volunteerId,
+        status: 'assigned',
+        approvedBy: user?.uid,
+      });
+
+      // 2. Create a task in the tasks/ collection
+      await addDoc(collection(db, 'tasks'), {
+        needId: selectedNeed.id,
+        volunteerId,
+        coordinatorId: user?.uid,
+        status: 'assigned',
+        assignedAt: serverTimestamp(),
+      });
+
+      setRecentAction({ type: 'success', message: 'Volunteer assigned!' });
+      setSelectedNeed(null);
+      setMatches([]);
+    } catch (err) {
+      console.error('Approve failed:', err);
+      setRecentAction({ type: 'error', message: 'Failed to assign — check console' });
+    }
+    setTimeout(() => setRecentAction(null), 4000);
   };
 
   const handleDispatch = async (volunteerId) => {
     if (!selectedNeed) return;
-    await updateDoc(doc(db, 'needs', selectedNeed.id), {
-      assignedTo: volunteerId,
-      status: 'assigned',
-      approvedBy: user?.uid,
-      isSOS: true,
-    });
-    setRecentAction({ type: 'sos', message: 'Emergency dispatch confirmed!' });
-    setSelectedNeed(null);
-    setMatches([]);
-    setTimeout(() => setRecentAction(null), 3000);
+    try {
+      const needRef = doc(db, 'needs', selectedNeed.id);
+
+      await updateDoc(needRef, {
+        assignedTo: volunteerId,
+        status: 'assigned',
+        approvedBy: user?.uid,
+        isSOS: true,
+      });
+
+      await addDoc(collection(db, 'tasks'), {
+        needId: selectedNeed.id,
+        volunteerId,
+        coordinatorId: user?.uid,
+        status: 'assigned',
+        assignedAt: serverTimestamp(),
+      });
+
+      setRecentAction({ type: 'sos', message: 'Emergency dispatch confirmed!' });
+      setSelectedNeed(null);
+      setMatches([]);
+    } catch (err) {
+      console.error('Dispatch failed:', err);
+      setRecentAction({ type: 'error', message: 'Dispatch failed — check console' });
+    }
+    setTimeout(() => setRecentAction(null), 4000);
   };
 
   const handleReject = (volunteerId) => {
@@ -90,6 +124,8 @@ export default function CoordinatorDashboard() {
         <div className={`fixed top-20 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-xl border shadow-2xl animate-slide-down ${
           recentAction.type === 'sos'
             ? 'bg-red-600/90 border-red-500 text-white'
+            : recentAction.type === 'error'
+            ? 'bg-red-700/90 border-red-600 text-white'
             : 'bg-purple-600/90 border-purple-500 text-white'
         }`}>
           <span className="font-mono text-sm">{recentAction.message}</span>
