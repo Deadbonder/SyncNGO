@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import VoiceRecorder from '../voice/VoiceRecorder';
 import ProcessingIndicator from '../voice/ProcessingIndicator';
-import { transcribeAudio, SUPPORTED_LANGUAGES } from '../../services/speechService';
+import { transcribeAudio } from '../../services/speechService';
 import { translateText } from '../../services/translateService';
 import { extractNeedData } from '../../services/aiService';
 
@@ -19,20 +19,20 @@ const LANGUAGE_LABELS = {
 };
 
 export default function NeedForm({ onSubmit }) {
+  const [inputMode, setInputMode] = useState('voice'); // 'voice' | 'text'
   const [stage, setStage] = useState(null);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState(null);
   const [selectedLang, setSelectedLang] = useState('en-US');
+  const [textInput, setTextInput] = useState('');
 
   const handleRecordingComplete = async (audioBlob) => {
     setError(null);
     try {
       setStage('Transcribing');
 
-      // For Hinglish mode, use both Hindi and English recognition
       let transcript;
       if (selectedLang === 'hi-en') {
-        // Try Hindi first, then English, merge results
         try {
           transcript = await transcribeAudio(audioBlob, 'hi-IN');
         } catch {
@@ -41,15 +41,12 @@ export default function NeedForm({ onSubmit }) {
       } else {
         transcript = await transcribeAudio(audioBlob, selectedLang);
       }
-      console.log('Transcript:', transcript);
 
       setStage('Translating');
       const translated = await translateText(transcript);
-      console.log('Translated:', translated);
 
       setStage('Analyzing');
       const extracted = await extractNeedData(translated);
-      console.log('Extracted:', extracted);
 
       setPreview({
         ...extracted,
@@ -64,12 +61,34 @@ export default function NeedForm({ onSubmit }) {
     }
   };
 
+  const handleTextSubmit = async (e) => {
+    e?.preventDefault();
+    if (!textInput.trim()) return;
+    setError(null);
+
+    try {
+      setStage('Analyzing');
+      // Text mode: skip transcription, go straight to translation → AI
+      const translated = await translateText(textInput.trim());
+      const extracted = await extractNeedData(translated);
+
+      setPreview({
+        ...extracted,
+        transcript: textInput.trim(),
+        originalTranscript: textInput.trim(),
+      });
+      setStage(null);
+      setTextInput('');
+    } catch (err) {
+      console.error('Text processing failed:', err);
+      setError(err.message || 'Processing failed. Please try again.');
+      setStage(null);
+    }
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!preview) return;
-
-    // Firestore offline persistence handles offline scenarios automatically
-    // Data is cached locally and synced when connection is restored
     onSubmit(preview);
     setPreview(null);
   };
@@ -77,6 +96,13 @@ export default function NeedForm({ onSubmit }) {
   const handleCancel = () => {
     setPreview(null);
     setError(null);
+    setTextInput('');
+  };
+
+  const handleModeSwitch = (mode) => {
+    setInputMode(mode);
+    setError(null);
+    setTextInput('');
   };
 
   return (
@@ -84,24 +110,58 @@ export default function NeedForm({ onSubmit }) {
       {!preview ? (
         <>
           {error && (
-            <div className="mb-4 p-3 bg-red-600/20 border border-red-500/30 rounded-lg">
+            <div className="mb-4 p-3 bg-red-600/20 border border-red-500/30 rounded-lg flex items-start justify-between gap-2">
               <p className="text-red-400 text-sm font-mono">{error}</p>
               <button
                 onClick={() => setError(null)}
-                className="text-xs text-red-500 mt-1 hover:text-red-400"
+                className="text-red-500 hover:text-red-400 shrink-0"
               >
-                Dismiss
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
               </button>
             </div>
           )}
 
+          {/* Voice / Text toggle */}
+          <div className="flex items-center gap-1 p-1 bg-slate-900/60 rounded-lg mb-5 border border-slate-700/50">
+            <button
+              onClick={() => handleModeSwitch('voice')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-md font-mono text-sm font-medium transition-all ${
+                inputMode === 'voice'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+              </svg>
+              Voice
+            </button>
+            <button
+              onClick={() => handleModeSwitch('text')}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-md font-mono text-sm font-medium transition-all ${
+                inputMode === 'text'
+                  ? 'bg-emerald-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+              Text
+            </button>
+          </div>
+
           {/* Language selector */}
           <div className="mb-4">
-            <label className="text-xs font-mono text-slate-500 mb-2 block">Select Language:</label>
+            <label className="text-xs font-mono text-slate-500 mb-2 block">
+              {inputMode === 'voice' ? 'Speech Language' : 'Input Language'}
+            </label>
             <select
               value={selectedLang}
               onChange={(e) => setSelectedLang(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-300 focus:border-emerald-500 focus:outline-none"
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-mono text-slate-300 focus:border-emerald-500 focus:outline-none"
             >
               {Object.entries(LANGUAGE_LABELS).map(([code, label]) => (
                 <option key={code} value={code}>{label}</option>
@@ -109,31 +169,99 @@ export default function NeedForm({ onSubmit }) {
             </select>
             {selectedLang === 'hi-en' && (
               <p className="text-xs text-amber-400 mt-1">
-                🔤 Hinglish mode: Speak in mixed Hindi-English for best results
+                🔤 Hinglish mode: Speak or type in mixed Hindi-English
               </p>
             )}
           </div>
 
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600/20 flex items-center justify-center">
-              <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
-              </svg>
-            </div>
-            <p className="text-sm text-slate-400 font-mono">
-              Describe in {LANGUAGE_LABELS[selectedLang] || selectedLang}
-            </p>
-          </div>
+          {/* Voice input mode */}
+          {inputMode === 'voice' ? (
+            <>
+              <div className="flex items-center gap-3 mb-4">
+                <div className="w-8 h-8 rounded-lg bg-emerald-600/20 flex items-center justify-center">
+                  <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                  </svg>
+                </div>
+                <p className="text-sm text-slate-400 font-mono">
+                  Describe in {LANGUAGE_LABELS[selectedLang] || selectedLang}
+                </p>
+              </div>
 
-          <VoiceRecorder onRecordingComplete={handleRecordingComplete} />
-          {stage && <ProcessingIndicator stage={stage} />}
+              <VoiceRecorder onRecordingComplete={handleRecordingComplete} />
+              {stage && <ProcessingIndicator stage={stage} />}
 
-          <div className="mt-3 text-xs text-slate-600 text-center space-y-1">
-            <p>Supports: English, Hindi, Hinglish, Bengali, Tamil, Telugu, Marathi</p>
-            <p>Best for humanitarian contexts: medical, food, rescue, shelter needs</p>
-          </div>
+              <div className="mt-3 text-xs text-slate-600 text-center space-y-1">
+                <p>Supports: English, Hindi, Hinglish, Bengali, Tamil, Telugu, Marathi</p>
+                <p>Best for humanitarian contexts: medical, food, rescue, shelter needs</p>
+              </div>
+            </>
+          ) : (
+            /* Text input mode */
+            <form onSubmit={handleTextSubmit} className="space-y-4">
+              <div>
+                <div className="flex items-center gap-2 mb-3">
+                  <div className="w-8 h-8 rounded-lg bg-blue-600/20 flex items-center justify-center">
+                    <svg className="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                  </div>
+                  <p className="text-sm text-slate-400 font-mono">
+                    Type your need in {LANGUAGE_LABELS[selectedLang] || selectedLang}
+                  </p>
+                </div>
+
+                <textarea
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  placeholder={
+                    selectedLang === 'en-US'
+                      ? 'e.g. I need water and blankets for 20 families near the community center'
+                      : selectedLang === 'hi-IN' || selectedLang === 'hi-en'
+                      ? 'उदाहरण: मुझे 20 परिवारों के लिए पानी और कंबल चाहिए'
+                      : 'Describe your need here...'
+                  }
+                  rows={4}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-sm font-mono text-slate-200 placeholder-slate-600 focus:border-emerald-500 focus:outline-none resize-none leading-relaxed"
+                />
+
+                <div className="flex items-center justify-between mt-2">
+                  <p className="text-xs text-slate-600 font-mono">
+                    {textInput.length > 0 ? `${textInput.length} characters` : 'Be specific about location, urgency, and resources needed'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={!textInput.trim() || stage}
+                className={`w-full py-3 rounded-lg font-mono font-medium transition-all flex items-center justify-center gap-2 ${
+                  textInput.trim() && !stage
+                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30'
+                    : 'bg-slate-700 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {stage ? (
+                  <>
+                    <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    Analyzing...
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                    </svg>
+                    Analyze & Preview
+                  </>
+                )}
+              </button>
+            </form>
+          )}
         </>
       ) : (
+        /* Preview state */
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="bg-slate-900/60 border border-slate-700/50 rounded-lg p-4">
             <div className="flex items-center gap-2 mb-3">
