@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNeeds } from '../../hooks/useNeeds';
 import { db } from '../../services/firebase';
-import { updateDoc, doc, getDoc } from 'firebase/firestore';
+import { updateDoc, doc, getDoc, setDoc } from 'firebase/firestore';
 import MapContainer from '../../components/map/MapContainer';
 import NeedMarker from '../../components/map/NeedMarker';
 
@@ -52,24 +52,72 @@ export default function VolunteerDashboard() {
   };
 
   const setMyLocationNow = () => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setNotification({ type: 'error', message: 'Not logged in — try refreshing' });
+      setTimeout(() => setNotification(null), 3000);
+      return;
+    }
+
+    // Check geolocation is available first
+    if (!navigator.geolocation) {
+      setLocationStatus('error');
+      setNotification({ type: 'error', message: 'Geolocation not supported by this browser' });
+      setTimeout(() => setNotification(null), 4000);
+      return;
+    }
+
     setLocationStatus('fetching');
+
+    // Safety timeout — if GPS doesn't respond in 15s, give up
+    const timeoutId = setTimeout(() => {
+      setLocationStatus('error');
+      setNotification({ type: 'error', message: 'GPS timeout — try outdoors or check browser permissions' });
+      setTimeout(() => setNotification(null), 4000);
+    }, 15000);
+
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
+        clearTimeout(timeoutId);
         const loc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        await updateDoc(doc(db, 'users', user.uid), {
-          location: loc,
-          availability: availability,
-        });
-        setMyLocation(loc);
-        setLocationStatus('set');
-        setNotification({ type: 'success', message: 'Location set! You can now receive task matches.' });
-        setTimeout(() => setNotification(null), 3000);
+        try {
+          // Use setDoc with merge:true — creates user doc if it doesn't exist
+          await setDoc(doc(db, 'users', user.uid), {
+            uid: user.uid,
+            role: user.role,
+            email: user.email,
+            location: loc,
+            availability: availability,
+            updatedAt: new Date(),
+          }, { merge: true });
+          setMyLocation(loc);
+          setLocationStatus('set');
+          setNotification({ type: 'success', message: 'Location set! You can now receive task matches.' });
+          setTimeout(() => setNotification(null), 3000);
+        } catch (err) {
+          clearTimeout(timeoutId);
+          setLocationStatus('error');
+          console.error('setMyLocationNow Firestore error:', err);
+          // Still show the location locally even if Firestore fails
+          setMyLocation(loc);
+          setLocationStatus('set');
+          setNotification({ type: 'error', message: 'Saved locally — Firestore sync failed' });
+          setTimeout(() => setNotification(null), 4000);
+        }
       },
       (err) => {
+        clearTimeout(timeoutId);
         setLocationStatus('error');
-        setNotification({ type: 'error', message: 'Could not get location — check GPS settings' });
-        setTimeout(() => setNotification(null), 3000);
+        let msg = 'Could not get location — check GPS settings';
+        if (err.code === 1) msg = 'Location permission denied — tap the i icon in browser bar and allow location';
+        if (err.code === 2) msg = 'Location unavailable — check GPS is enabled';
+        if (err.code === 3) msg = 'Location timeout — try outdoors';
+        setNotification({ type: 'error', message: msg });
+        setTimeout(() => setNotification(null), 4000);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
       }
     );
   };
