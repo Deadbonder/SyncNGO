@@ -4,22 +4,27 @@ import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 
 const AuthContext = createContext(null);
 
+// Persistent demo user ID - survives logouts within same browser session
+const DEMO_USER_ID = 'demo-user-001';
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [firebaseReady, setFirebaseReady] = useState(false);
 
   useEffect(() => {
-    // Check if Firebase is configured with real values
     const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
     const isDemoMode = !apiKey || apiKey === 'demo' || apiKey === 'demo-key';
 
     if (isDemoMode) {
-      // Demo mode - use localStorage simulation
       setFirebaseReady(false);
+      // Use persistent demo user ID
       const storedUser = localStorage.getItem('syncngo_demo_user');
       if (storedUser) {
-        setUser(JSON.parse(storedUser));
+        const parsed = JSON.parse(storedUser);
+        // Ensure demo user has consistent UID
+        parsed.uid = DEMO_USER_ID;
+        setUser(parsed);
       }
       setLoading(false);
       return;
@@ -47,15 +52,16 @@ export function AuthProvider({ children }) {
     const isDemoMode = !apiKey || apiKey === 'demo' || apiKey === 'demo-key';
 
     if (isDemoMode) {
-      // Demo mode - simulate login
+      // Use consistent demo user ID so data persists across role changes
       const demoUser = {
-        uid: `demo-${Date.now()}`,
+        uid: DEMO_USER_ID,
         email: `${role}@syncngo.demo`,
         role,
         isDemo: true,
       };
       localStorage.setItem('syncngo_demo_user', JSON.stringify(demoUser));
       setUser(demoUser);
+      console.log('Demo login:', role, 'UID:', DEMO_USER_ID);
       return;
     }
 
@@ -74,8 +80,14 @@ export function AuthProvider({ children }) {
     const isDemoMode = !apiKey || apiKey === 'demo' || apiKey === 'demo-key';
 
     if (isDemoMode) {
-      localStorage.removeItem('syncngo_demo_user');
-      setUser(null);
+      // In demo mode, just clear the role but keep user data for persistence
+      const stored = localStorage.getItem('syncngo_demo_user');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        // Don't clear - keep for demo persistence
+        console.log('Demo logout - keeping user data:', parsed.uid);
+      }
+      // For demo mode, keep user logged in (just for testing)
       return;
     }
 

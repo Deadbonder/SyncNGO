@@ -1,21 +1,34 @@
 import { useState } from 'react';
 import VoiceRecorder from '../voice/VoiceRecorder';
 import ProcessingIndicator from '../voice/ProcessingIndicator';
-import { transcribeAudio } from '../../services/speechService';
+import { transcribeAudio, SUPPORTED_LANGUAGES } from '../../services/speechService';
 import { translateText } from '../../services/translateService';
 import { extractNeedData } from '../../services/aiService';
 import { savePendingNeed, isOffline } from '../../utils/offlineStorage';
+
+const LANGUAGE_LABELS = {
+  'en-US': 'English',
+  'hi-IN': 'हिंदी (Hindi)',
+  'bn-IN': 'বাংলা (Bengali)',
+  'ta-IN': 'தமிழ் (Tamil)',
+  'te-IN': 'తెలుగు (Telugu)',
+  'mr-IN': 'मराठी (Marathi)',
+  'gu-IN': 'ગુજરાતી (Gujarati)',
+  'ml-IN': 'മലയാളം (Malayalam)',
+  'kn-IN': 'ಕನ್ನಡ (Kannada)',
+};
 
 export default function NeedForm({ onSubmit }) {
   const [stage, setStage] = useState(null);
   const [preview, setPreview] = useState(null);
   const [error, setError] = useState(null);
+  const [selectedLang, setSelectedLang] = useState('en-US');
 
   const handleRecordingComplete = async (audioBlob) => {
     setError(null);
     try {
       setStage('Transcribing');
-      const transcript = await transcribeAudio(audioBlob);
+      const transcript = await transcribeAudio(audioBlob, selectedLang);
       console.log('Transcript:', transcript);
 
       setStage('Translating');
@@ -34,7 +47,7 @@ export default function NeedForm({ onSubmit }) {
       setStage(null);
     } catch (err) {
       console.error('Processing failed:', err);
-      setError(err.message || 'Processing failed');
+      setError(err.message || 'Processing failed. Please try again.');
       setStage(null);
     }
   };
@@ -74,16 +87,38 @@ export default function NeedForm({ onSubmit }) {
               </button>
             </div>
           )}
+
+          {/* Language selector */}
+          <div className="mb-4">
+            <label className="text-xs font-mono text-slate-500 mb-2 block">Select Language:</label>
+            <select
+              value={selectedLang}
+              onChange={(e) => setSelectedLang(e.target.value)}
+              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm font-mono text-slate-300 focus:border-emerald-500 focus:outline-none"
+            >
+              {Object.entries(LANGUAGE_LABELS).map(([code, label]) => (
+                <option key={code} value={code}>{label}</option>
+              ))}
+            </select>
+          </div>
+
           <div className="flex items-center gap-3 mb-4">
             <div className="w-8 h-8 rounded-lg bg-emerald-600/20 flex items-center justify-center">
               <svg className="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
               </svg>
             </div>
-            <p className="text-sm text-slate-400 font-mono">Describe what you need verbally</p>
+            <p className="text-sm text-slate-400 font-mono">
+              Describe what you need in {LANGUAGE_LABELS[selectedLang] || selectedLang}
+            </p>
           </div>
+
           <VoiceRecorder onRecordingComplete={handleRecordingComplete} />
           {stage && <ProcessingIndicator stage={stage} />}
+
+          <p className="text-xs text-slate-600 mt-3 text-center">
+            Voice input supports Hindi and English. For best results, speak clearly.
+          </p>
         </>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -101,6 +136,9 @@ export default function NeedForm({ onSubmit }) {
               </span>
             </div>
             <p className="text-slate-300 text-sm leading-relaxed">"{preview.description}"</p>
+            {preview.transcript && preview.transcript !== preview.description && (
+              <p className="text-xs text-slate-500 mt-2 italic">Original: "{preview.transcript}"</p>
+            )}
             {preview.location && preview.location !== 'unknown' && (
               <div className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-700/50">
                 <svg className="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">

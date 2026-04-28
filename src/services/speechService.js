@@ -1,10 +1,24 @@
 const API_KEY = import.meta.env.VITE_GOOGLE_SPEECH_API_KEY;
 const ENDPOINT = 'https://speech.googleapis.com/v1/speech:recognize';
 
-export async function transcribeAudio(audioBlob) {
-  // If no API key or demo mode, use Web Speech API fallback
+// Common languages for India/humanitarian context
+const SUPPORTED_LANGUAGES = {
+  'en-US': 'English',
+  'hi-IN': 'Hindi',
+  'bn-IN': 'Bengali',
+  'ta-IN': 'Tamil',
+  'te-IN': 'Telugu',
+  'mr-IN': 'Marathi',
+  'gu-IN': 'Gujarati',
+  'ml-IN': 'Malayalam',
+  'kn-IN': 'Kannada',
+  'pa-IN': 'Punjabi',
+};
+
+export async function transcribeAudio(audioBlob, langCode = 'en-US') {
+  // If no API key or demo mode, use Web Speech API with specified language
   if (!API_KEY || API_KEY === 'demo' || API_KEY === 'demo-key') {
-    return await transcribeWithWebSpeech();
+    return await transcribeWithWebSpeech(langCode);
   }
 
   try {
@@ -14,7 +28,7 @@ export async function transcribeAudio(audioBlob) {
       config: {
         encoding: 'WEBM_OPUS',
         sampleRateHertz: 48000,
-        languageCode: 'en-US',
+        languageCode: langCode, // Use the specified language
       },
       audio: {
         content: audioBase64,
@@ -39,39 +53,63 @@ export async function transcribeAudio(audioBlob) {
 
     throw new Error('No speech recognized');
   } catch (err) {
-    console.error('Speech API failed, using fallback:', err);
-    return await transcribeWithWebSpeech();
+    console.error('Speech API failed, using Web Speech fallback:', err);
+    return await transcribeWithWebSpeech(langCode);
   }
 }
 
-// Fallback using Web Speech API
-function transcribeWithWebSpeech() {
+// Fallback using Web Speech API - supports Hindi and other Indian languages
+function transcribeWithWebSpeech(preferredLang = 'en-US') {
   return new Promise((resolve, reject) => {
-    const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
-    recognition.lang = 'en-US';
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      reject(new Error('Speech recognition not supported in this browser'));
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+
+    // Use auto-detection for better results (Android Chrome supports this)
+    recognition.lang = preferredLang;
     recognition.interimResults = false;
     recognition.maxAlternatives = 1;
 
+    // Log available languages for debugging
+    console.log('Using speech recognition with lang:', preferredLang);
+
     recognition.onresult = (event) => {
       const transcript = event.results[0][0].transcript;
+      const confidence = event.results[0][0].confidence;
+      console.log('Speech recognized:', transcript, 'confidence:', confidence);
       resolve(transcript);
     };
 
     recognition.onerror = (err) => {
-      reject(new Error('Web Speech recognition failed: ' + err.error));
+      console.error('Web Speech recognition error:', err.error);
+      // Fall back to English if Hindi fails
+      if (preferredLang !== 'en-US') {
+        console.log('Retrying with English...');
+        recognition.lang = 'en-US';
+        recognition.start();
+      } else {
+        reject(new Error('Speech recognition failed: ' + err.error));
+      }
     };
 
     recognition.onend = () => {
-      reject(new Error('No speech detected'));
+      console.log('Speech recognition ended');
     };
 
-    // Start recognition - user needs to have microphone permission
     try {
       recognition.start();
-      // Auto-stop after 5 seconds
-      setTimeout(() => recognition.stop(), 5000);
+      // Give more time for longer recordings (10 seconds)
+      setTimeout(() => {
+        if (recognitionStarted) {
+          recognition.stop();
+        }
+      }, 10000);
     } catch (e) {
-      reject(new Error('Speech recognition not available'));
+      reject(new Error('Speech recognition not available: ' + e.message));
     }
   });
 }
@@ -87,3 +125,5 @@ function blobToBase64(blob) {
     reader.readAsDataURL(blob);
   });
 }
+
+export { SUPPORTED_LANGUAGES };
